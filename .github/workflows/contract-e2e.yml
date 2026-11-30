@@ -1,0 +1,21 @@
+name: Exact-SHA native symbol discovery E2E
+on:
+  push:
+    branches: ['research/3131-contract-e2e']
+permissions:
+  contents: read
+jobs:
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Build candidate and check both public contracts
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/cbm"
+          git -C "$RUNNER_TEMP/cbm" fetch --depth 1 https://github.com/chris-madsen/codebase-memory-mcp 9c1e6bdc5df3903fdaef88b77ed78c8035e0e34f
+          git -C "$RUNNER_TEMP/cbm" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/cbm" rev-parse HEAD)" = 9c1e6bdc5df3903fdaef88b77ed78c8035e0e34f
+          (cd "$RUNNER_TEMP/cbm" && scripts/build.sh CC=gcc CXX=g++)
+          python3 research/3131/contract_e2e.py "$RUNNER_TEMP/cbm/build/c/codebase-memory-mcp" research/3131/fixture_upstream.py
