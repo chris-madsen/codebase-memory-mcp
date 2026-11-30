@@ -4646,7 +4646,7 @@ static char *bm25_search(cbm_store_t *store, const char *project, const char *qu
      * exact spelling comes next; everything else keeps its BM25 order. */
     /* Literal file anchors are computed once from the native ASCII token list.
      * A basename must stand alone; a qualified path must match the canonical path.
-     * Do not promote every ordinary word that happens to name a Variable. */
+     * Do not promote ordinary words or components of a path as explicit names. */
     const char *sql =
         "WITH file_anchors AS MATERIALIZED ( "
         " SELECT DISTINCT stem.value || '.' || ext.value AS basename "
@@ -4662,7 +4662,10 @@ static char *bm25_search(cbm_store_t *store, const char *project, const char *qu
         "          OR NOT EXISTS (SELECT 1 FROM nodes AS definition INDEXED BY idx_nodes_name "
         "             WHERE definition.project = ?2 AND definition.name = ?8 "
         "             AND definition.label NOT IN ('File','Folder','Variable','Project')))) "
-        "          OR (?7 IS NULL AND " BM25_EXACT_VARIABLE " AND ( "
+        "          OR (?7 IS NULL AND " BM25_EXACT_VARIABLE
+        " AND ((' ' || ?8 || ' ') GLOB '*[^a-zA-Z0-9_./-]' || n.name || '[^a-zA-Z0-9_./-]*' "
+        " OR (' ' || ?8 || ' ') GLOB '*[^a-zA-Z0-9_./-]' || n.name || '.[^a-zA-Z0-9_./-]*') "
+        " AND ( "
         "              instr(?8, '`' || n.name || '`') > 0 "
         "              OR (n.file_path <> '' AND instr(' ' || ?8 || ' ', n.file_path) > 0 "
         "                AND substr(' ' || ?8 || ' ', instr(' ' || ?8 || ' ', n.file_path)-1, 1) "

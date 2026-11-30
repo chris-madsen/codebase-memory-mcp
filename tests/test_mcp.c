@@ -5122,6 +5122,64 @@ TEST(tool_search_graph_bm25_explicit_file_variable) {
     PASS();
 }
 
+/* A basename stem is not an explicit identifier. In particular,
+ * searching for _parse in parse.ts must not promote the variable parse. */
+TEST(tool_search_graph_bm25_filename_stem_not_identifier) {
+    cbm_mcp_server_t *srv = cbm_mcp_server_new(NULL);
+    ASSERT_NOT_NULL(srv);
+    cbm_store_t *store = cbm_mcp_server_store(srv);
+    ASSERT_NOT_NULL(store);
+    cbm_mcp_server_set_project(srv, "bm25-noise");
+    bm25_unranked_labels_fixture(store, "bm25-noise");
+
+    cbm_node_t fn = {.project = "bm25-noise",
+                     .label = "Function",
+                     .name = "_parse",
+                     .qualified_name = "bm25-noise.core.parse._parse",
+                     .file_path = "core/parse.ts",
+                     .start_line = 1,
+                     .end_line = 1};
+    cbm_node_t var = {.project = "bm25-noise",
+                      .label = "Variable",
+                      .name = "parse",
+                      .qualified_name = "bm25-noise.core.parse.parse",
+                      .file_path = "core/parse.ts",
+                      .start_line = 2,
+                      .end_line = 2};
+    ASSERT_GT(cbm_store_upsert_node(store, &fn), 0);
+    ASSERT_GT(cbm_store_upsert_node(store, &var), 0);
+    ASSERT_EQ(cbm_store_exec(store, "INSERT INTO nodes_fts(nodes_fts) VALUES('delete-all');"),
+              CBM_STORE_OK);
+    ASSERT_EQ(cbm_store_exec(store, "INSERT INTO nodes_fts(rowid, name, qualified_name, label, "
+                                    "file_path) SELECT id, cbm_camel_split(name), qualified_name, "
+                                    "label, file_path FROM nodes;"),
+              CBM_STORE_OK);
+
+    char *inner = bm25_noise_search(srv, "Find _parse in parse.ts", NULL);
+    ASSERT_NOT_NULL(inner);
+    ASSERT_NOT_NULL(strstr(inner, "\"search_mode\":\"bm25\""));
+    const char *function = strstr(inner, "\"bm25-noise.core.parse._parse\",\"Function\"");
+    const char *variable = strstr(inner, "\"bm25-noise.core.parse.parse\",\"Variable\"");
+    ASSERT_NOT_NULL(function);
+    ASSERT_NOT_NULL(variable);
+    bool function_first = function < variable;
+    free(inner);
+
+    inner = bm25_noise_search(srv, "Find parse in parse.ts", NULL);
+    ASSERT_NOT_NULL(inner);
+    ASSERT_NOT_NULL(strstr(inner, "\"search_mode\":\"bm25\""));
+    function = strstr(inner, "\"bm25-noise.core.parse._parse\",\"Function\"");
+    variable = strstr(inner, "\"bm25-noise.core.parse.parse\",\"Variable\"");
+    ASSERT_NOT_NULL(function);
+    ASSERT_NOT_NULL(variable);
+    bool variable_first = variable < function;
+    free(inner);
+    cbm_mcp_server_free(srv);
+    ASSERT(function_first);
+    ASSERT(variable_first);
+    PASS();
+}
+
 /* Labels are case-sensitive. A BM25 query whose label no node carries as
  * spelled answers 0 rows like the structural path does, but never silently:
  * the hint names the stored spelling, or get_graph_schema when the label is
@@ -29171,6 +29229,7 @@ SUITE(mcp) {
     RUN_TEST(tool_search_graph_bm25_broad_variable_does_not_hide_callables);
     RUN_TEST(tool_search_graph_bm25_plain_word_crowd_does_not_hide_callable);
     RUN_TEST(tool_search_graph_bm25_explicit_file_variable);
+    RUN_TEST(tool_search_graph_bm25_filename_stem_not_identifier);
     RUN_TEST(tool_search_graph_bm25_zero_hint_names_the_label);
     RUN_TEST(tool_search_graph_bm25_post_window_filters_rank_every_candidate);
     RUN_TEST(tool_search_graph_bm25_empty_window_ranks_every_candidate);
