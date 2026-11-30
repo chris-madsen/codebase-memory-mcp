@@ -34,6 +34,8 @@ def exact_sql(source):
     where=sql.split("JOIN nodes n ON n.id = fts.rowid ",1)[1].split("ORDER BY rank, n.id ",1)[0]
     assert EXCLUSION in where
     where=where.replace(EXCLUSION,"n.label NOT IN ('File','Folder','Project') AND n.name=?12 COLLATE BINARY")
+    assert where.startswith("WHERE n.project = ?2")
+    where=where.replace("WHERE n.project = ?2","WHERE nodes_fts MATCH ?1 AND n.project = ?2",1)
     return select+"FROM nodes n INDEXED BY idx_nodes_name CROSS JOIN nodes_fts ON nodes_fts.rowid=n.id "+where+" LIMIT 2001"
 
 def params(project,q,match,inner,limit,offset=0):
