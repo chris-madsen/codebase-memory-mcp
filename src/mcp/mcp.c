@@ -570,7 +570,9 @@ static const tool_def_t TOOLS[] = {
      "},\"required\":[\"repo_path\"]}"},
 
     {"search_graph",
-     "Find symbols via BM25 query, regex name/qn filters, or semantic_query. Rows keep "
+     "For a known symbol of unknown type, omit query and use an anchored name_pattern "
+     "(e.g. ^mySymbol$). Escape regex metacharacters in literal names. Unlabelled BM25 query "
+     "omits Variable nodes. Other modes include qn filters and semantic_query. Rows keep "
      "qn/file/lines and in/out over CALLS/USAGE/CALL_REFERENCE/INHERITS/IMPLEMENTS.",
      "{\"type\":\"object\",\"properties\":{\"project\":{\"type\":\"string\"},"
      "\"query\":{\"type\":\"string\"},"
