@@ -106,6 +106,35 @@ def main():
         check(all(r["top6_extras"]==(2 if r["K"]==6 else 0) for r in direct+natural),"original top6")
         check(all(r["rank_inversions"] for r in direct),"rank counterexample in both K variants")
         print("EXTRA_QUERY_PLAN",db.execute("EXPLAIN QUERY PLAN "+k.EXTRA,("p",marker,marker,marker,None,None,None)).fetchall())
+        # Separate, minimal consumer-intent counterexample: all six functions
+        # are baseline results. The sixth is the known target of the task.
+        # A positional insertion of the unrelated declaration pushes it out.
+        consumer=sqlite3.connect(":memory:")
+        consumer.executescript("""
+        CREATE TABLE nodes(id INTEGER PRIMARY KEY,project,label,name,qualified_name,file_path,start_line DEFAULT 1,end_line DEFAULT 1,properties DEFAULT '{}');
+        CREATE INDEX idx_nodes_name ON nodes(project,name);
+        CREATE VIRTUAL TABLE nodes_fts USING fts5(name,qualified_name,label,file_path,body,content='');
+        """)
+        for i in range(7):
+            label="Function" if i<6 else "Variable"
+            name="readSettings" if i<6 else "settings"
+            qn=f"p.module{i}.{name}"
+            row=consumer.execute("INSERT INTO nodes(project,label,name,qualified_name,file_path) VALUES (?,?,?,?,?)",
+                                 ("p",label,name,qn,"src/settings.ts")).lastrowid
+            consumer.execute("INSERT INTO nodes_fts(rowid,name,qualified_name,label,file_path,body) VALUES(?,?,?,?,?,?)",
+                             (row,name,qn,label,"src/settings.ts","reads settings" if i<6 else ""))
+        consumer.commit()
+        q={"query":"Which function reads settings in src/settings.ts?"}
+        b,total,sat=replay.native(consumer,source,"A","p",q)
+        check(total==6 and len(b)==6,"six ordinary function candidates")
+        target=b[5][3]
+        a6=k.position(consumer,source,"p",q,6,6)[0]
+        a10=k.position(consumer,source,"p",q,10,6)[0]
+        check(target not in [r[3] for r in a6] and target in [r[3] for r in a10],
+              "consumer recall@6 counterexample")
+        print("CONSUMER_TOP6_REGRESSION",json.dumps({"query":q["query"],"target":target,
+              "A":[r[3] for r in b],"K6":[r[3] for r in a6],"K10":[r[3] for r in a10]}),flush=True)
+
         print("FIXTURE_ASSERTIONS",check_count,flush=True)
         print("POSITIONED_ACCEPTANCE",json.dumps({"accepted":False,"reason":"existing published rank order violated","records":records}),flush=True)
         if len(sys.argv)>2:

@@ -1,0 +1,80 @@
+name: CBM positional K contract experiment
+on:
+  push:
+    branches: ['research/3131-positioned-insertion']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cbm-positioned-contract-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  sql-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Fetch exact native source and build vendored SQLite
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/cbm"
+          git -C "$RUNNER_TEMP/cbm" fetch --depth 1 https://github.com/DeusData/codebase-memory-mcp.git d5e39e5a4838bbc6988dae487dbdb75fa914b64f
+          git -C "$RUNNER_TEMP/cbm" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/cbm" rev-parse HEAD)" = d5e39e5a4838bbc6988dae487dbdb75fa914b64f
+          cc -shared -fPIC -O1 -DSQLITE_ENABLE_FTS5 -DSQLITE_DQS=0 -DSQLITE_THREADSAFE=1 "$RUNNER_TEMP/cbm/vendored/sqlite3/sqlite3.c" -lm -ldl -lpthread -o "$RUNNER_TEMP/sqlite.so"
+      - name: Reproduce contract counterexamples and pagination arithmetic
+        run: |
+          set -euo pipefail
+          export LD_PRELOAD="$RUNNER_TEMP/sqlite.so"
+          /usr/bin/python3 -c 'import sqlite3; assert sqlite3.sqlite_version=="3.51.3", sqlite3.sqlite_version'
+          /usr/bin/python3 research/3131/positioned_fixture.py "$RUNNER_TEMP/cbm" "$RUNNER_TEMP/fixture.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: positioned-fixture-evidence
+          path: ${{ runner.temp }}/fixture.json
+          if-no-files-found: warn
+  native-marker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: .ccache
+          key: cbm-positioned-a-gcc-d5e39e5-${{ github.sha }}
+          restore-keys: cbm-positioned-a-gcc-d5e39e5-
+      - name: Fetch A and G, build only A
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=3 --error-on=any update
+          sudo apt-get install -y zlib1g-dev ccache
+          git init "$RUNNER_TEMP/cbm"
+          git -C "$RUNNER_TEMP/cbm" fetch --depth 1 https://github.com/DeusData/codebase-memory-mcp.git d5e39e5a4838bbc6988dae487dbdb75fa914b64f
+          git -C "$RUNNER_TEMP/cbm" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/cbm" rev-parse HEAD)" = d5e39e5a4838bbc6988dae487dbdb75fa914b64f
+          git -C "$RUNNER_TEMP/cbm" fetch --depth 1 https://github.com/chris-madsen/codebase-memory-mcp.git 2d4e67da0dd9eed400f6568798966c15cf11a417
+          (cd "$RUNNER_TEMP/cbm" && scripts/build.sh CC=gcc CXX=g++)
+          cc -shared -fPIC -O1 -DSQLITE_ENABLE_FTS5 -DSQLITE_DQS=0 -DSQLITE_THREADSAFE=1 "$RUNNER_TEMP/cbm/vendored/sqlite3/sqlite3.c" -lm -ldl -lpthread -o "$RUNNER_TEMP/sqlite.so"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: .ccache
+          key: cbm-positioned-a-gcc-d5e39e5-${{ github.sha }}
+      - name: Index original saturated corpus once; verify native A against frozen replay
+        run: |
+          set -euo pipefail
+          export LD_PRELOAD="$RUNNER_TEMP/sqlite.so"
+          /usr/bin/python3 -c 'import sqlite3; assert sqlite3.sqlite_version=="3.51.3", sqlite3.sqlite_version'
+          /usr/bin/python3 research/3131/positioned_native.py "$RUNNER_TEMP/cbm/build/c/codebase-memory-mcp" "$RUNNER_TEMP/cbm" "$RUNNER_TEMP/results"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: native-marker-frozen-evidence
+          path: ${{ runner.temp }}/results
+          if-no-files-found: warn
