@@ -4082,6 +4082,7 @@ enum {
     BM25_MIN_BUF = 2, /* minimum buffer size: at least NUL + one char */
     BM25_SEP_RESERVE = 1,
     BM25_QUERY_BUF = 1024,
+    BM25_IDENTIFIERS_BUF = BM25_QUERY_BUF + 4,
     BM25_DEFAULT_LIMIT = 50,
     BM25_COL_ID = 0,
     BM25_COL_LABEL = 1,
@@ -4102,6 +4103,7 @@ enum {
     BM25_BIND_KIND = 9,
     BM25_BIND_NS = 10,
     BM25_BIND_LABEL_WEIGHT = 11,
+    BM25_BIND_IDENTIFIERS = 12,
     BM25_SQL_AUTO_LEN = -1,
     /* Inner FTS5 candidate cap.  SQLite can early-terminate a plain FTS5 query
      * (no JOIN/WHERE on outer table) of the form:
@@ -4145,18 +4147,16 @@ enum {
 static const double BM25_LABEL_WEIGHT = 1.0;
 static const double BM25_LABEL_WEIGHT_SCOPED = 0.0;
 
-/* Labels an UNLABELLED query never ranks: path-shaped File/Folder nodes, the
- * Project node and Variables match almost any token through their qualified
- * name and file path, and would crowd definitions out of the result. They are
- * still in nodes_fts, so an explicit `label` that names one of them is served
- * from its own label-scoped window like any other label (?7 is the caller's
- * label, NULL when none was given). Excluding them there too returned 0 rows
- * -- often with an exact "eq" total -- although such nodes match. Section and
- * Module are NOT excluded (#518/#519): they carry the prose the body column
- * indexes. Shared by the ranked and the count query, so the two cannot
- * desynchronise. */
+/* Keep path-shaped and broad variable matches out of unlabelled results.
+ * An exact declared Variable name in the query's native token list is eligible
+ * even without an explicit label. Both the ranked and count queries use the
+ * same predicate. Label-scoped searches retain their existing behavior.
+ * Section and Module remain eligible for prose discovery (#518/#519). */
+#define BM25_EXACT_VARIABLE \
+    "(n.label = 'Variable' AND n.name IN (SELECT value FROM json_each(?12)))"
 #define BM25_UNLABELLED_EXCLUSION \
-    "(?7 IS NOT NULL OR n.label NOT IN ('File','Folder','Variable','Project'))"
+    "(?7 IS NOT NULL OR n.label NOT IN ('File','Folder','Variable','Project') OR " \
+    BM25_EXACT_VARIABLE ")"
 
 /* Module-local SQLITE_TRANSIENT wrapper to dodge performance-no-int-to-ptr.
  * See the matching helper in src/store/store.c for the same pattern. */
@@ -4168,11 +4168,14 @@ static sqlite3_destructor_type mcp_sqlite_transient(void) {
 }
 #define MCP_SQLITE_TRANSIENT (mcp_sqlite_transient())
 
-static int bm25_build_match(const char *query, char *out, size_t out_size) {
-    if (!query || !out || out_size < BM25_MIN_BUF) {
+static int bm25_build_match(const char *query, char *out, size_t out_size, char *identifiers,
+                            size_t identifiers_size) {
+    if (!query || !out || out_size < BM25_MIN_BUF || identifiers_size < 3) {
         return 0;
     }
     size_t pos = 0;
+    size_t identifier_pos = 0;
+    identifiers[identifier_pos++] = '[';
     int tokens = 0;
     const char *p = query;
     while (*p) {
@@ -4194,16 +4197,29 @@ static int bm25_build_match(const char *query, char *out, size_t out_size) {
         }
         const char *sep = (tokens > 0) ? " OR " : "";
         size_t sep_len = strlen(sep);
-        if (pos + sep_len + tok_len + BM25_SEP_RESERVE >= out_size) {
+        size_t identifier_extra = tok_len + 2 + (tokens > 0 ? 1 : 0);
+        if (pos + sep_len + tok_len + BM25_SEP_RESERVE >= out_size ||
+            identifier_pos + identifier_extra + 2 > identifiers_size) {
             break; /* out of room — stop cleanly, keep what we have */
         }
         memcpy(out + pos, sep, sep_len);
         pos += sep_len;
         memcpy(out + pos, tok_start, tok_len);
         pos += tok_len;
+        /* The native tokenizer admits only ASCII alphanumerics and underscores,
+         * so these tokens require no JSON escaping. Bind them as data. */
+        if (tokens > 0) {
+            identifiers[identifier_pos++] = ',';
+        }
+        identifiers[identifier_pos++] = '"';
+        memcpy(identifiers + identifier_pos, tok_start, tok_len);
+        identifier_pos += tok_len;
+        identifiers[identifier_pos++] = '"';
         tokens++;
     }
     out[pos] = '\0';
+    identifiers[identifier_pos++] = ']';
+    identifiers[identifier_pos] = '\0';
     return tokens;
 }
 
@@ -4476,6 +4492,7 @@ typedef struct {
     const char *label;
     const char *kind;
     const char *ns;
+    const char *identifiers;
     double label_weight;
 } bm25_filters_t;
 
@@ -4495,6 +4512,30 @@ static void bm25_bind_filters(sqlite3_stmt *st, const bm25_filters_t *f) {
     bm25_bind_opt_text(st, BM25_BIND_KIND, f->kind);
     bm25_bind_opt_text(st, BM25_BIND_NS, f->ns);
     sqlite3_bind_double(st, BM25_BIND_LABEL_WEIGHT, f->label_weight);
+    sqlite3_bind_text(st, BM25_BIND_IDENTIFIERS, f->identifiers, BM25_SQL_AUTO_LEN,
+                      MCP_SQLITE_TRANSIENT);
+}
+
+/* An explicitly named variable may be outside a saturated FTS window.
+ * Probe the existing (project, name) index rather than guessing from the
+ * returned shortlist. Reuse the existing exhaustive FTS path in that case. */
+static bool bm25_has_named_variable(sqlite3 *db, const bm25_filters_t *f) {
+    enum { VAR_BIND_TOKENS = 1, VAR_BIND_PROJECT = 2 };
+    if (f->label && f->label[0]) {
+        return false;
+    }
+    const char *sql = "SELECT 1 FROM json_each(?1) AS tokens CROSS JOIN nodes AS n "
+                      "INDEXED BY idx_nodes_name WHERE n.project = ?2 "
+                      "AND n.name = tokens.value AND n.label = 'Variable' LIMIT 1";
+    sqlite3_stmt *st = NULL;
+    if (sqlite3_prepare_v2(db, sql, BM25_SQL_AUTO_LEN, &st, NULL) != SQLITE_OK) {
+        return true; /* Cannot establish that the bounded window suffices. */
+    }
+    sqlite3_bind_text(st, VAR_BIND_TOKENS, f->identifiers, BM25_SQL_AUTO_LEN, MCP_SQLITE_TRANSIENT);
+    sqlite3_bind_text(st, VAR_BIND_PROJECT, f->project, BM25_SQL_AUTO_LEN, MCP_SQLITE_TRANSIENT);
+    bool found = sqlite3_step(st) != SQLITE_DONE;
+    sqlite3_finalize(st);
+    return found;
 }
 
 /* The top-candidate window is a performance ceiling, not an exact-total
@@ -4569,7 +4610,9 @@ static char *bm25_search(cbm_store_t *store, const char *project, const char *qu
         return NULL;
     }
     char fts_tokens[BM25_QUERY_BUF];
-    int tok_count = bm25_build_match(query, fts_tokens, sizeof(fts_tokens));
+    char identifiers[BM25_IDENTIFIERS_BUF];
+    int tok_count = bm25_build_match(query, fts_tokens, sizeof(fts_tokens), identifiers,
+                                     sizeof(identifiers));
     if (tok_count == 0) {
         return NULL;
     }
@@ -4604,7 +4647,8 @@ static char *bm25_search(cbm_store_t *store, const char *project, const char *qu
     const char *sql =
         "SELECT n.id, n.label, n.name, n.qualified_name, n.file_path, n.start_line, n.end_line, "
         "       (fts.base_rank "
-        "        - CASE WHEN n.name = ?8 THEN 30.0 "
+        "        - CASE WHEN n.name = ?8 OR (?7 IS NULL AND " BM25_EXACT_VARIABLE
+        ") THEN 30.0 "
         "               WHEN lower(n.name) = lower(?8) THEN 20.0 ELSE 0.0 END "
         "        - CASE WHEN n.label IN ('Function','Method') THEN 10.0 "
         "               WHEN n.label = 'Route' THEN 8.0 "
@@ -4650,6 +4694,7 @@ static char *bm25_search(cbm_store_t *store, const char *project, const char *qu
                                     .label = label,
                                     .kind = kind,
                                     .ns = ns,
+                                    .identifiers = identifiers,
                                     .label_weight = label_weight};
     bm25_bind_filters(stmt, &filters);
     sqlite3_bind_int(stmt, BM25_BIND_LIMIT, limit > 0 ? limit : BM25_DEFAULT_LIMIT);
@@ -4668,7 +4713,8 @@ static char *bm25_search(cbm_store_t *store, const char *project, const char *qu
      * only on the query, never on the page, so offset pages stay consistent.
      * Unfiltered and label-only queries that find rows keep the window. */
     bool saturated = bm25_window_saturated(db, fts_query);
-    bool post_window_filter = file_like || (kind && kind[0]) || (ns && ns[0]);
+    bool post_window_filter = file_like || (kind && kind[0]) || (ns && ns[0]) ||
+                              (saturated && bm25_has_named_variable(db, &filters));
     int inner_limit = saturated && post_window_filter ? BM25_INNER_ALL : BM25_INNER_LIMIT;
     int total = bm25_count_candidates(db, &filters, inner_limit);
     if (saturated && total == 0 && inner_limit != BM25_INNER_ALL) {

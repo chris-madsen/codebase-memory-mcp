@@ -4874,6 +4874,86 @@ TEST(tool_search_graph_bm25_serves_unranked_labels_when_named) {
     PASS();
 }
 
+/* Exact-name variables are eligible without weakening the path-noise rule
+ * exercised by tool_search_graph_bm25_serves_unranked_labels_when_named. */
+TEST(tool_search_graph_bm25_unlabelled_exact_variable) {
+    cbm_mcp_server_t *srv = cbm_mcp_server_new(NULL);
+    ASSERT_NOT_NULL(srv);
+    cbm_store_t *store = cbm_mcp_server_store(srv);
+    ASSERT_NOT_NULL(store);
+    cbm_mcp_server_set_project(srv, "bm25-noise");
+    bm25_unranked_labels_fixture(store, "bm25-noise");
+
+    char *inner = bm25_noise_search(srv, "Find CONFIG_PATH in app/config.py", NULL);
+    ASSERT_NOT_NULL(inner);
+    const char *variable = strstr(inner, "\"bm25-noise.app.config.CONFIG_PATH\",\"Variable\"");
+    const char *function = strstr(inner, "\"bm25-noise.app.loadconfig\",\"Function\"");
+    ASSERT_NOT_NULL(variable);
+    ASSERT_NOT_NULL(function);
+    ASSERT(variable < function);
+    ASSERT_NOT_NULL(strstr(inner, "\"total\":2,"));
+    ASSERT_NOT_NULL(strstr(inner, "\"total_relation\":\"eq\""));
+    ASSERT_NULL(strstr(inner, "\"File\""));
+    ASSERT_NULL(strstr(inner, "\"Folder\""));
+    ASSERT_NULL(strstr(inner, "\"Project\""));
+    free(inner);
+
+    inner = bm25_noise_search(srv, "config_path", NULL);
+    ASSERT_NOT_NULL(inner);
+    ASSERT_NULL(strstr(inner, "\"Variable\""));
+    free(inner);
+
+    inner = bm25_noise_search(srv, "CONFIG", NULL);
+    ASSERT_NOT_NULL(inner);
+    ASSERT_NULL(strstr(inner, "\"Variable\""));
+    free(inner);
+
+    cbm_mcp_server_free(srv);
+    PASS();
+}
+
+/* The exact-name definition must not disappear behind a saturated native
+ * FTS window of functions whose path and qualified name contain the token. */
+TEST(tool_search_graph_bm25_exact_variable_saturated_window) {
+    cbm_mcp_server_t *srv = cbm_mcp_server_new(NULL);
+    ASSERT_NOT_NULL(srv);
+    cbm_store_t *store = cbm_mcp_server_store(srv);
+    ASSERT_NOT_NULL(store);
+    cbm_mcp_server_set_project(srv, "bm25-noise");
+    bm25_unranked_labels_fixture(store, "bm25-noise");
+
+    for (int i = 0; i < 2001; i++) {
+        char qn[96];
+        snprintf(qn, sizeof(qn), "bm25-noise.app.CONFIG_PATH.decoy_%04d", i);
+        cbm_node_t node = {.project = "bm25-noise",
+                           .label = "Function",
+                           .name = "decoy",
+                           .qualified_name = qn,
+                           .file_path = "app/CONFIG_PATH/config.py",
+                           .start_line = i + 1,
+                           .end_line = i + 1};
+        ASSERT_GT(cbm_store_upsert_node(store, &node), 0);
+    }
+    ASSERT_EQ(cbm_store_exec(store, "INSERT INTO nodes_fts(nodes_fts) VALUES('delete-all');"),
+              CBM_STORE_OK);
+    ASSERT_EQ(cbm_store_exec(store, "INSERT INTO nodes_fts(rowid, name, qualified_name, label, "
+                                    "file_path) SELECT id, cbm_camel_split(name), qualified_name, "
+                                    "label, file_path FROM nodes;"),
+              CBM_STORE_OK);
+
+    char *inner = bm25_noise_search(srv, "Find CONFIG_PATH", NULL);
+    ASSERT_NOT_NULL(inner);
+    ASSERT_NOT_NULL(strstr(inner, "\"bm25-noise.app.config.CONFIG_PATH\",\"Variable\""));
+    ASSERT_NOT_NULL(strstr(inner, "\"total\":2002,"));
+    ASSERT_NOT_NULL(strstr(inner, "\"total_relation\":\"eq\""));
+    ASSERT_NULL(strstr(inner, "candidate_window_saturated"));
+    ASSERT_NOT_NULL(strstr(inner, "\"next_offset\":10"));
+    free(inner);
+
+    cbm_mcp_server_free(srv);
+    PASS();
+}
+
 /* Labels are case-sensitive. A BM25 query whose label no node carries as
  * spelled answers 0 rows like the structural path does, but never silently:
  * the hint names the stored spelling, or get_graph_schema when the label is
@@ -28918,6 +28998,8 @@ SUITE(mcp) {
     RUN_TEST(tool_search_graph_bm25_label_filter_selects_candidate_window);
     RUN_TEST(tool_search_graph_bm25_label_scope_keeps_rank_order);
     RUN_TEST(tool_search_graph_bm25_serves_unranked_labels_when_named);
+    RUN_TEST(tool_search_graph_bm25_unlabelled_exact_variable);
+    RUN_TEST(tool_search_graph_bm25_exact_variable_saturated_window);
     RUN_TEST(tool_search_graph_bm25_zero_hint_names_the_label);
     RUN_TEST(tool_search_graph_bm25_post_window_filters_rank_every_candidate);
     RUN_TEST(tool_search_graph_bm25_empty_window_ranks_every_candidate);
