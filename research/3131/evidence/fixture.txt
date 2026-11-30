@@ -1,0 +1,16 @@
+nativeScaleRefreshMarker A total 1997 saturated True hits [] first src/nativeScaleRefreshMarker/crowd.ts callable_count 10 target16 False
+nativeScaleRefreshMarker G total 2107 saturated False hits ['src/settings.ts', 'src/second.ts'] first src/settings.ts callable_count 8 target16 False
+nativeScaleRefreshMarker H total 1999 saturated True hits ['src/settings.ts', 'src/second.ts'] first src/settings.ts callable_count 8 target16 False
+Find nativeScaleRefreshMarker in src/settings.ts. A total 1981 saturated True hits [] first src/settings/reader.ts callable_count 10 target16 False
+Find nativeScaleRefreshMarker in src/settings.ts. G total 2125 saturated False hits ['src/settings.ts'] first src/settings.ts callable_count 9 target16 False
+Find nativeScaleRefreshMarker in src/settings.ts. H total 1983 saturated True hits ['src/settings.ts', 'src/second.ts'] first src/settings.ts callable_count 8 target16 False
+Find _parse in parse.ts A total 1979 saturated True hits [] first src/parse.ts callable_count 10 target16 False
+Find _parse in parse.ts G total 2124 saturated False hits [] first src/parse.ts callable_count 1 target16 False
+Find _parse in parse.ts H total 1979 saturated True hits [] first src/parse.ts callable_count 10 target16 False
+Find parse in src/group16/parse.ts A total 1979 saturated True hits [] first src/parse.ts callable_count 10 target16 False
+Find parse in src/group16/parse.ts G total 2124 saturated False hits [] first src/group16/parse.ts callable_count 1 target16 True
+Find parse in src/group16/parse.ts H total 1996 saturated True hits [] first src/group16/parse.ts callable_count 0 target16 True
+Which function reads `settings`? A total 1983 saturated True hits [] first src/settings/reader.ts callable_count 10 target16 False
+Which function reads `settings`? G total 2123 saturated False hits [] first src/model00/defaults.ts callable_count 0 target16 False
+Which function reads `settings`? H total 1999 saturated True hits [] first src/model00/defaults.ts callable_count 0 target16 False
+Unicode whole-name bypasses native ASCII BM25 tokenizer; verify via native structured search.

@@ -1,0 +1,60 @@
+{
+  "match": "validation OR regex OR py",
+  "saturated": true,
+  "samples_ms": {
+    "A": [
+      47.334572,
+      45.953481,
+      44.933663,
+      45.654369,
+      44.426033,
+      46.926428,
+      46.40577,
+      47.287552,
+      47.149197,
+      45.575851,
+      47.10378
+    ],
+    "unordered": [
+      0.16224,
+      0.305181,
+      0.283169,
+      0.259393,
+      0.2636,
+      0.380192,
+      0.282798,
+      0.273254,
+      0.274806,
+      0.369136,
+      0.264101
+    ]
+  },
+  "median_ms": {
+    "A": 46.40577,
+    "unordered": 0.274806
+  },
+  "plans": {
+    "A": [
+      [
+        7,
+        0,
+        132,
+        "SCAN nodes_fts VIRTUAL TABLE INDEX 0:M5"
+      ],
+      [
+        23,
+        0,
+        0,
+        "USE TEMP B-TREE FOR ORDER BY"
+      ]
+    ],
+    "unordered": [
+      [
+        6,
+        0,
+        132,
+        "SCAN nodes_fts VIRTUAL TABLE INDEX 0:M5"
+      ]
+    ]
+  }
+}
