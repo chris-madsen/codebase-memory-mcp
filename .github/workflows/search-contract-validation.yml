@@ -1,0 +1,84 @@
+name: CBM search contract validation
+on:
+  push:
+    branches: ['research/3131-search-contract-validation']
+permissions:
+  contents: read
+jobs:
+  native-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Fetch and verify exact candidate
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/cbm"
+          git -C "$RUNNER_TEMP/cbm" remote add origin https://github.com/chris-madsen/codebase-memory-mcp.git
+          git -C "$RUNNER_TEMP/cbm" fetch --depth=5 origin 9c1e6bdc5df3903fdaef88b77ed78c8035e0e34f
+          git -C "$RUNNER_TEMP/cbm" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/cbm" rev-parse HEAD)" = "9c1e6bdc5df3903fdaef88b77ed78c8035e0e34f"
+          test "$(git -C "$RUNNER_TEMP/cbm" rev-parse HEAD^)" = "d5e39e5a4838bbc6988dae487dbdb75fa914b64f"
+          git -C "$RUNNER_TEMP/cbm" diff --check HEAD^ HEAD
+      - name: Install upstream test prerequisites
+        run: |
+          sudo apt-get -o Acquire::Retries=3 --error-on=any update
+          sudo apt-get install -y zlib1g-dev ccache zip curl
+      - name: Run upstream full sanitizer suite
+        working-directory: ${{ runner.temp }}/cbm
+        run: scripts/test.sh CC=gcc CXX=g++
+  native-lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Fetch and verify exact candidate
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/cbm"
+          git -C "$RUNNER_TEMP/cbm" remote add origin https://github.com/chris-madsen/codebase-memory-mcp.git
+          git -C "$RUNNER_TEMP/cbm" fetch --depth=5 origin 9c1e6bdc5df3903fdaef88b77ed78c8035e0e34f
+          git -C "$RUNNER_TEMP/cbm" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/cbm" rev-parse HEAD)" = "9c1e6bdc5df3903fdaef88b77ed78c8035e0e34f"
+          test "$(git -C "$RUNNER_TEMP/cbm" rev-parse HEAD^)" = "d5e39e5a4838bbc6988dae487dbdb75fa914b64f"
+          git -C "$RUNNER_TEMP/cbm" diff --check HEAD^ HEAD
+      - name: Install the upstream CI lint toolchain
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=3 --error-on=any update
+          sudo apt-get install -y zlib1g-dev cmake
+          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc >/dev/null
+          echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-20 main" | sudo tee /etc/apt/sources.list.d/llvm-20.list
+          sudo apt-get -o Acquire::Retries=3 --error-on=any update
+          sudo apt-get install -y clang-format-20
+          git clone --depth 1 --branch 2.20.0 https://github.com/danmar/cppcheck.git "$RUNNER_TEMP/cppcheck"
+          cmake -S "$RUNNER_TEMP/cppcheck" -B "$RUNNER_TEMP/cppcheck/build" -DCMAKE_BUILD_TYPE=Release -DHAVE_RULES=OFF -DCMAKE_INSTALL_PREFIX=/opt/cppcheck
+          cmake --build "$RUNNER_TEMP/cppcheck/build" -j"$(nproc)"
+          sudo cmake --install "$RUNNER_TEMP/cppcheck/build"
+          echo "/opt/cppcheck/bin" >> "$GITHUB_PATH"
+      - name: Run unchanged upstream CI lint
+        working-directory: ${{ runner.temp }}/cbm
+        run: scripts/lint.sh --ci CLANG_FORMAT=clang-format-20
+  format-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch candidate
+        run: |
+          git init "$RUNNER_TEMP/cbm"
+          git -C "$RUNNER_TEMP/cbm" fetch --depth=1 https://github.com/chris-madsen/codebase-memory-mcp.git 9c1e6bdc5df3903fdaef88b77ed78c8035e0e34f
+          git -C "$RUNNER_TEMP/cbm" checkout --detach FETCH_HEAD
+      - name: Verify clang-format 20
+        working-directory: ${{ runner.temp }}/cbm
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=3 --error-on=any update
+          sudo apt-get install -y clang-format-20
+          clang-format-20 --version
+          make -f Makefile.cbm lint-format CLANG_FORMAT=clang-format-20
+          # Whole-file formatting of test_mcp.c also finds pre-existing drift.
+          # Compare the proposed change against the same formatter applied to
+          # the pinned baseline, without modifying the source or test suite.
+          git fetch --depth=1 https://github.com/DeusData/codebase-memory-mcp.git d5e39e5a4838bbc6988dae487dbdb75fa914b64f
+          git show d5e39e5a4838bbc6988dae487dbdb75fa914b64f:tests/test_mcp.c > "$RUNNER_TEMP/base-test.c"
+          clang-format-20 --assume-filename=tests/test_mcp.c < "$RUNNER_TEMP/base-test.c" > "$RUNNER_TEMP/base-test.formatted.c"
+          clang-format-20 tests/test_mcp.c > "$RUNNER_TEMP/candidate-test.formatted.c"
+          python3 -c 'import difflib, pathlib, sys; a,b,c,d=[pathlib.Path(p).read_text().splitlines() for p in sys.argv[1:]]; delta=lambda x,y:[(tag,x[i:j],y[k:l]) for tag,i,j,k,l in difflib.SequenceMatcher(None,x,y,autojunk=False).get_opcodes() if tag!="equal"]; before,after=delta(a,b),delta(c,d); print("Baseline formatting edits:",len(before),"Candidate formatting edits:",len(after)); assert before==after, "New or changed test formatting drift"' "$RUNNER_TEMP/base-test.c" "$RUNNER_TEMP/base-test.formatted.c" tests/test_mcp.c "$RUNNER_TEMP/candidate-test.formatted.c"
