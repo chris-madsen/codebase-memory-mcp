@@ -5110,7 +5110,7 @@ TEST(tool_search_graph_bm25_explicit_file_variable) {
               CBM_STORE_OK);
 
     static const char *const queries[] = {"Find empty in functional.py",
-                                         "Find empty in utils/functional.py."};
+                                          "Find empty in utils/functional.py."};
     for (size_t i = 0; i < sizeof(queries) / sizeof(queries[0]); i++) {
         char *inner = bm25_noise_search(srv, queries[i], NULL);
         ASSERT_NOT_NULL(inner);
