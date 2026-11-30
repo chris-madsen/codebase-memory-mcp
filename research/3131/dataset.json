@@ -1,0 +1,2385 @@
+{
+  "schema": 1,
+  "description": "Source-anchored known-item judgments; broad judgments are incomplete. Zod development, other corpora holdout. Unjudged rows are not declared irrelevant.",
+  "corpora": [
+    {
+      "id": "zod",
+      "repository": "colinhacks/zod",
+      "sha": "d40c329910436e528d3c26cb1b9179e05abebf05",
+      "split": "development",
+      "queries": [
+        {
+          "id": "variable:cuid2:direct",
+          "kind": "variable",
+          "query": "cuid2",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "cuid2",
+              "label": "Variable",
+              "grade": 2,
+              "line": 9,
+              "evidence": "export const cuid2: RegExp = /^[0-9a-z]+$/;"
+            }
+          ]
+        },
+        {
+          "id": "variable:cuid2:natural",
+          "kind": "variable",
+          "query": "Find cuid2 in regexes.ts",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "cuid2",
+              "label": "Variable",
+              "grade": 2,
+              "line": 9,
+              "evidence": "export const cuid2: RegExp = /^[0-9a-z]+$/;"
+            }
+          ]
+        },
+        {
+          "id": "label:cuid2",
+          "kind": "label",
+          "query": "cuid2",
+          "label": "Variable",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "cuid2",
+              "label": "Variable",
+              "grade": 2,
+              "line": 9,
+              "evidence": "export const cuid2: RegExp = /^[0-9a-z]+$/;"
+            }
+          ]
+        },
+        {
+          "id": "variable:extendedDuration:direct",
+          "kind": "variable",
+          "query": "extendedDuration",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "extendedDuration",
+              "label": "Variable",
+              "grade": 2,
+              "line": 23,
+              "evidence": "export const extendedDuration: RegExp ="
+            }
+          ]
+        },
+        {
+          "id": "variable:extendedDuration:natural",
+          "kind": "variable",
+          "query": "Find extendedDuration in regexes.ts",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "extendedDuration",
+              "label": "Variable",
+              "grade": 2,
+              "line": 23,
+              "evidence": "export const extendedDuration: RegExp ="
+            }
+          ]
+        },
+        {
+          "id": "label:extendedDuration",
+          "kind": "label",
+          "query": "extendedDuration",
+          "label": "Variable",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "extendedDuration",
+              "label": "Variable",
+              "grade": 2,
+              "line": 23,
+              "evidence": "export const extendedDuration: RegExp ="
+            }
+          ]
+        },
+        {
+          "id": "variable:html5Email:direct",
+          "kind": "variable",
+          "query": "html5Email",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "html5Email",
+              "label": "Variable",
+              "grade": 2,
+              "line": 48,
+              "evidence": "export const html5Email: RegExp ="
+            }
+          ]
+        },
+        {
+          "id": "variable:html5Email:natural",
+          "kind": "variable",
+          "query": "Find html5Email in regexes.ts",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "html5Email",
+              "label": "Variable",
+              "grade": 2,
+              "line": 48,
+              "evidence": "export const html5Email: RegExp ="
+            }
+          ]
+        },
+        {
+          "id": "label:html5Email",
+          "kind": "label",
+          "query": "html5Email",
+          "label": "Variable",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "html5Email",
+              "label": "Variable",
+              "grade": 2,
+              "line": 48,
+              "evidence": "export const html5Email: RegExp ="
+            }
+          ]
+        },
+        {
+          "id": "variable:rfc5322Email:direct",
+          "kind": "variable",
+          "query": "rfc5322Email",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "rfc5322Email",
+              "label": "Variable",
+              "grade": 2,
+              "line": 52,
+              "evidence": "export const rfc5322Email ="
+            }
+          ]
+        },
+        {
+          "id": "variable:rfc5322Email:natural",
+          "kind": "variable",
+          "query": "Find rfc5322Email in regexes.ts",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "rfc5322Email",
+              "label": "Variable",
+              "grade": 2,
+              "line": 52,
+              "evidence": "export const rfc5322Email ="
+            }
+          ]
+        },
+        {
+          "id": "label:rfc5322Email",
+          "kind": "label",
+          "query": "rfc5322Email",
+          "label": "Variable",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "rfc5322Email",
+              "label": "Variable",
+              "grade": 2,
+              "line": 52,
+              "evidence": "export const rfc5322Email ="
+            }
+          ]
+        },
+        {
+          "id": "variable:unicodeEmail:direct",
+          "kind": "variable",
+          "query": "unicodeEmail",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "unicodeEmail",
+              "label": "Variable",
+              "grade": 2,
+              "line": 56,
+              "evidence": "export const unicodeEmail = /^[^\\s@\"]{1,64}@[^\\s@]{1,255}$/u;"
+            }
+          ]
+        },
+        {
+          "id": "variable:unicodeEmail:natural",
+          "kind": "variable",
+          "query": "Find unicodeEmail in regexes.ts",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "unicodeEmail",
+              "label": "Variable",
+              "grade": 2,
+              "line": 56,
+              "evidence": "export const unicodeEmail = /^[^\\s@\"]{1,64}@[^\\s@]{1,255}$/u;"
+            }
+          ]
+        },
+        {
+          "id": "label:unicodeEmail",
+          "kind": "label",
+          "query": "unicodeEmail",
+          "label": "Variable",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "unicodeEmail",
+              "label": "Variable",
+              "grade": 2,
+              "line": 56,
+              "evidence": "export const unicodeEmail = /^[^\\s@\"]{1,64}@[^\\s@]{1,255}$/u;"
+            }
+          ]
+        },
+        {
+          "id": "variable:browserEmail:direct",
+          "kind": "variable",
+          "query": "browserEmail",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "browserEmail",
+              "label": "Variable",
+              "grade": 2,
+              "line": 59,
+              "evidence": "export const browserEmail: RegExp ="
+            }
+          ]
+        },
+        {
+          "id": "variable:browserEmail:natural",
+          "kind": "variable",
+          "query": "Find browserEmail in regexes.ts",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "browserEmail",
+              "label": "Variable",
+              "grade": 2,
+              "line": 59,
+              "evidence": "export const browserEmail: RegExp ="
+            }
+          ]
+        },
+        {
+          "id": "label:browserEmail",
+          "kind": "label",
+          "query": "browserEmail",
+          "label": "Variable",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "browserEmail",
+              "label": "Variable",
+              "grade": 2,
+              "line": 59,
+              "evidence": "export const browserEmail: RegExp ="
+            }
+          ]
+        },
+        {
+          "id": "variable:cidrv4:direct",
+          "kind": "variable",
+          "query": "cidrv4",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "cidrv4",
+              "label": "Variable",
+              "grade": 2,
+              "line": 77,
+              "evidence": "export const cidrv4: RegExp ="
+            }
+          ]
+        },
+        {
+          "id": "variable:cidrv4:natural",
+          "kind": "variable",
+          "query": "Find cidrv4 in regexes.ts",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "cidrv4",
+              "label": "Variable",
+              "grade": 2,
+              "line": 77,
+              "evidence": "export const cidrv4: RegExp ="
+            }
+          ]
+        },
+        {
+          "id": "label:cidrv4",
+          "kind": "label",
+          "query": "cidrv4",
+          "label": "Variable",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "cidrv4",
+              "label": "Variable",
+              "grade": 2,
+              "line": 77,
+              "evidence": "export const cidrv4: RegExp ="
+            }
+          ]
+        },
+        {
+          "id": "variable:base64url:direct",
+          "kind": "variable",
+          "query": "base64url",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "base64url",
+              "label": "Variable",
+              "grade": 2,
+              "line": 84,
+              "evidence": "export const base64url: RegExp = /^(?:[A-Za-z0-9_-]{4})*(?:[A-Za-z0-9_-]{2,3})?$/;"
+            }
+          ]
+        },
+        {
+          "id": "variable:base64url:natural",
+          "kind": "variable",
+          "query": "Find base64url in regexes.ts",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "base64url",
+              "label": "Variable",
+              "grade": 2,
+              "line": 84,
+              "evidence": "export const base64url: RegExp = /^(?:[A-Za-z0-9_-]{4})*(?:[A-Za-z0-9_-]{2,3})?$/;"
+            }
+          ]
+        },
+        {
+          "id": "label:base64url",
+          "kind": "label",
+          "query": "base64url",
+          "label": "Variable",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "base64url",
+              "label": "Variable",
+              "grade": 2,
+              "line": 84,
+              "evidence": "export const base64url: RegExp = /^(?:[A-Za-z0-9_-]{4})*(?:[A-Za-z0-9_-]{2,3})?$/;"
+            }
+          ]
+        },
+        {
+          "id": "variable:httpProtocol:direct",
+          "kind": "variable",
+          "query": "httpProtocol",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "httpProtocol",
+              "label": "Variable",
+              "grade": 2,
+              "line": 93,
+              "evidence": "export const httpProtocol: RegExp = /^https?$/;"
+            }
+          ]
+        },
+        {
+          "id": "variable:httpProtocol:natural",
+          "kind": "variable",
+          "query": "Find httpProtocol in regexes.ts",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "httpProtocol",
+              "label": "Variable",
+              "grade": 2,
+              "line": 93,
+              "evidence": "export const httpProtocol: RegExp = /^https?$/;"
+            }
+          ]
+        },
+        {
+          "id": "label:httpProtocol",
+          "kind": "label",
+          "query": "httpProtocol",
+          "label": "Variable",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "httpProtocol",
+              "label": "Variable",
+              "grade": 2,
+              "line": 93,
+              "evidence": "export const httpProtocol: RegExp = /^https?$/;"
+            }
+          ]
+        },
+        {
+          "id": "variable:currencyCode:direct",
+          "kind": "variable",
+          "query": "currencyCode",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "currencyCode",
+              "label": "Variable",
+              "grade": 2,
+              "line": 102,
+              "evidence": "export const currencyCode: RegExp ="
+            }
+          ]
+        },
+        {
+          "id": "variable:currencyCode:natural",
+          "kind": "variable",
+          "query": "Find currencyCode in regexes.ts",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "currencyCode",
+              "label": "Variable",
+              "grade": 2,
+              "line": 102,
+              "evidence": "export const currencyCode: RegExp ="
+            }
+          ]
+        },
+        {
+          "id": "label:currencyCode",
+          "kind": "label",
+          "query": "currencyCode",
+          "label": "Variable",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "currencyCode",
+              "label": "Variable",
+              "grade": 2,
+              "line": 102,
+              "evidence": "export const currencyCode: RegExp ="
+            }
+          ]
+        },
+        {
+          "id": "variable:creditCard:direct",
+          "kind": "variable",
+          "query": "creditCard",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "creditCard",
+              "label": "Variable",
+              "grade": 2,
+              "line": 99,
+              "evidence": "export const creditCard: RegExp = /^\\d(?:[ -]?\\d){11,18}$/;"
+            }
+          ]
+        },
+        {
+          "id": "variable:creditCard:natural",
+          "kind": "variable",
+          "query": "Find creditCard in regexes.ts",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "creditCard",
+              "label": "Variable",
+              "grade": 2,
+              "line": 99,
+              "evidence": "export const creditCard: RegExp = /^\\d(?:[ -]?\\d){11,18}$/;"
+            }
+          ]
+        },
+        {
+          "id": "label:creditCard",
+          "kind": "label",
+          "query": "creditCard",
+          "label": "Variable",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "creditCard",
+              "label": "Variable",
+              "grade": 2,
+              "line": 99,
+              "evidence": "export const creditCard: RegExp = /^\\d(?:[ -]?\\d){11,18}$/;"
+            }
+          ]
+        },
+        {
+          "id": "variable:iban:direct",
+          "kind": "variable",
+          "query": "iban",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "iban",
+              "label": "Variable",
+              "grade": 2,
+              "line": 106,
+              "evidence": "export const iban: RegExp = /^[A-Z]{2}(?!00|01|99)\\d{2}[A-Z0-9]{11,30}$/;"
+            }
+          ]
+        },
+        {
+          "id": "variable:iban:natural",
+          "kind": "variable",
+          "query": "Find iban in regexes.ts",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "iban",
+              "label": "Variable",
+              "grade": 2,
+              "line": 106,
+              "evidence": "export const iban: RegExp = /^[A-Z]{2}(?!00|01|99)\\d{2}[A-Z0-9]{11,30}$/;"
+            }
+          ]
+        },
+        {
+          "id": "label:iban",
+          "kind": "label",
+          "query": "iban",
+          "label": "Variable",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "iban",
+              "label": "Variable",
+              "grade": 2,
+              "line": 106,
+              "evidence": "export const iban: RegExp = /^[A-Z]{2}(?!00|01|99)\\d{2}[A-Z0-9]{11,30}$/;"
+            }
+          ]
+        },
+        {
+          "id": "variable:parse:direct",
+          "kind": "variable",
+          "query": "parse",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/parse.ts",
+              "name": "parse",
+              "label": "Variable",
+              "grade": 2,
+              "line": 39,
+              "evidence": "export const parse: $Parse = /* @__PURE__*/ _parse(errors.$ZodRealError);"
+            }
+          ]
+        },
+        {
+          "id": "variable:parse:natural",
+          "kind": "variable",
+          "query": "Find parse in parse.ts",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/parse.ts",
+              "name": "parse",
+              "label": "Variable",
+              "grade": 2,
+              "line": 39,
+              "evidence": "export const parse: $Parse = /* @__PURE__*/ _parse(errors.$ZodRealError);"
+            }
+          ]
+        },
+        {
+          "id": "label:parse",
+          "kind": "label",
+          "query": "parse",
+          "label": "Variable",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/parse.ts",
+              "name": "parse",
+              "label": "Variable",
+              "grade": 2,
+              "line": 39,
+              "evidence": "export const parse: $Parse = /* @__PURE__*/ _parse(errors.$ZodRealError);"
+            }
+          ]
+        },
+        {
+          "id": "symbol:floatSafeRemainder:direct",
+          "kind": "symbol",
+          "query": "floatSafeRemainder",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/util.ts",
+              "name": "floatSafeRemainder",
+              "label": "Function",
+              "grade": 2,
+              "line": 327,
+              "evidence": "export function floatSafeRemainder(val: number, step: number): number {"
+            }
+          ]
+        },
+        {
+          "id": "symbol:floatSafeRemainder:natural",
+          "kind": "symbol",
+          "query": "Find floatSafeRemainder in util.ts",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/util.ts",
+              "name": "floatSafeRemainder",
+              "label": "Function",
+              "grade": 2,
+              "line": 327,
+              "evidence": "export function floatSafeRemainder(val: number, step: number): number {"
+            }
+          ]
+        },
+        {
+          "id": "symbol:escapeRegex:direct",
+          "kind": "symbol",
+          "query": "escapeRegex",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/util.ts",
+              "name": "escapeRegex",
+              "label": "Function",
+              "grade": 2,
+              "line": 653,
+              "evidence": "export function escapeRegex(str: string): string {"
+            }
+          ]
+        },
+        {
+          "id": "symbol:escapeRegex:natural",
+          "kind": "symbol",
+          "query": "Find escapeRegex in util.ts",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/util.ts",
+              "name": "escapeRegex",
+              "label": "Function",
+              "grade": 2,
+              "line": 653,
+              "evidence": "export function escapeRegex(str: string): string {"
+            }
+          ]
+        },
+        {
+          "id": "symbol:defineLazy:direct",
+          "kind": "symbol",
+          "query": "defineLazy",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/util.ts",
+              "name": "defineLazy",
+              "label": "Function",
+              "grade": 2,
+              "line": 338,
+              "evidence": "export function defineLazy<T, K extends keyof T>(object: T, key: K, getter: () => T[K]): void {"
+            }
+          ]
+        },
+        {
+          "id": "symbol:defineLazy:natural",
+          "kind": "symbol",
+          "query": "Find defineLazy in util.ts",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/util.ts",
+              "name": "defineLazy",
+              "label": "Function",
+              "grade": 2,
+              "line": 338,
+              "evidence": "export function defineLazy<T, K extends keyof T>(object: T, key: K, getter: () => T[K]): void {"
+            }
+          ]
+        },
+        {
+          "id": "symbol:_parse:direct",
+          "kind": "symbol",
+          "query": "_parse",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/parse.ts",
+              "name": "_parse",
+              "label": "Function",
+              "grade": 2,
+              "line": 22,
+              "evidence": "export const _parse: (_Err: $ZodErrorClass) => $Parse = (_Err) => {"
+            }
+          ]
+        },
+        {
+          "id": "symbol:_parse:natural",
+          "kind": "symbol",
+          "query": "Find _parse in parse.ts",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/parse.ts",
+              "name": "_parse",
+              "label": "Function",
+              "grade": 2,
+              "line": 22,
+              "evidence": "export const _parse: (_Err: $ZodErrorClass) => $Parse = (_Err) => {"
+            }
+          ]
+        },
+        {
+          "id": "symbol:nanoidOfLength:direct",
+          "kind": "symbol",
+          "query": "nanoidOfLength",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "nanoidOfLength",
+              "label": "Function",
+              "grade": 2,
+              "line": 14,
+              "evidence": "export function nanoidOfLength(length: number): RegExp {"
+            }
+          ]
+        },
+        {
+          "id": "symbol:nanoidOfLength:natural",
+          "kind": "symbol",
+          "query": "Find nanoidOfLength in regexes.ts",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "nanoidOfLength",
+              "label": "Function",
+              "grade": 2,
+              "line": 14,
+              "evidence": "export function nanoidOfLength(length: number): RegExp {"
+            }
+          ]
+        },
+        {
+          "id": "broad:parse string schema validation",
+          "kind": "broad",
+          "query": "parse string schema validation",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/parse.ts",
+              "name": "_parse",
+              "label": null,
+              "grade": 2,
+              "line": 22,
+              "evidence": "export const _parse: (_Err: $ZodErrorClass) => $Parse = (_Err) => {"
+            },
+            {
+              "file": "packages/zod/src/v4/core/parse.ts",
+              "name": "parse",
+              "label": null,
+              "grade": 1,
+              "line": 39,
+              "evidence": "export const parse: $Parse = /* @__PURE__*/ _parse(errors.$ZodRealError);"
+            },
+            {
+              "file": "packages/zod/src/v4/core/util.ts",
+              "name": "getParsedType",
+              "label": null,
+              "grade": 1,
+              "line": 589,
+              "evidence": "export const getParsedType = (data: any): ParsedTypes => {"
+            }
+          ]
+        },
+        {
+          "id": "broad:email",
+          "kind": "broad",
+          "query": "email",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "email",
+              "label": null,
+              "grade": 2,
+              "line": 44,
+              "evidence": "export const email: RegExp ="
+            },
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "html5Email",
+              "label": null,
+              "grade": 1,
+              "line": 48,
+              "evidence": "export const html5Email: RegExp ="
+            },
+            {
+              "file": "packages/zod/src/v4/core/regexes.ts",
+              "name": "unicodeEmail",
+              "label": null,
+              "grade": 1,
+              "line": 56,
+              "evidence": "export const unicodeEmail = /^[^\\s@\"]{1,64}@[^\\s@]{1,255}$/u;"
+            }
+          ]
+        },
+        {
+          "id": "broad:schema",
+          "kind": "broad",
+          "query": "schema",
+          "qrels": [
+            {
+              "file": "packages/zod/src/v4/core/json-schema.ts",
+              "name": "Schema",
+              "label": null,
+              "grade": 2,
+              "line": 1,
+              "evidence": "export type Schema ="
+            }
+          ]
+        },
+        {
+          "id": "broad-control:error",
+          "kind": "control",
+          "query": "error",
+          "qrels": []
+        },
+        {
+          "id": "broad-control:object",
+          "kind": "control",
+          "query": "object",
+          "qrels": []
+        },
+        {
+          "id": "broad-control:type",
+          "kind": "control",
+          "query": "type",
+          "qrels": []
+        },
+        {
+          "id": "broad-control:string",
+          "kind": "control",
+          "query": "string",
+          "qrels": []
+        },
+        {
+          "id": "broad-control:validate",
+          "kind": "control",
+          "query": "validate",
+          "qrels": []
+        },
+        {
+          "id": "broad-control:parse",
+          "kind": "control",
+          "query": "parse",
+          "qrels": []
+        },
+        {
+          "id": "broad-control:object error array string",
+          "kind": "control",
+          "query": "object error array string",
+          "qrels": []
+        }
+      ]
+    },
+    {
+      "id": "django",
+      "repository": "django/django",
+      "sha": "7028aa69a2319c1898a025815c5b7871d462fc3d",
+      "split": "holdout",
+      "queries": [
+        {
+          "id": "variable:ESCAPE_MAPPINGS:direct",
+          "kind": "variable",
+          "query": "ESCAPE_MAPPINGS",
+          "qrels": [
+            {
+              "file": "django/utils/regex_helper.py",
+              "name": "ESCAPE_MAPPINGS",
+              "label": "Variable",
+              "grade": 2,
+              "line": 16,
+              "evidence": "ESCAPE_MAPPINGS = {"
+            }
+          ]
+        },
+        {
+          "id": "variable:ESCAPE_MAPPINGS:natural",
+          "kind": "variable",
+          "query": "Find ESCAPE_MAPPINGS in regex_helper.py",
+          "qrels": [
+            {
+              "file": "django/utils/regex_helper.py",
+              "name": "ESCAPE_MAPPINGS",
+              "label": "Variable",
+              "grade": 2,
+              "line": 16,
+              "evidence": "ESCAPE_MAPPINGS = {"
+            }
+          ]
+        },
+        {
+          "id": "label:ESCAPE_MAPPINGS",
+          "kind": "label",
+          "query": "ESCAPE_MAPPINGS",
+          "label": "Variable",
+          "qrels": [
+            {
+              "file": "django/utils/regex_helper.py",
+              "name": "ESCAPE_MAPPINGS",
+              "label": "Variable",
+              "grade": 2,
+              "line": 16,
+              "evidence": "ESCAPE_MAPPINGS = {"
+            }
+          ]
+        },
+        {
+          "id": "variable:empty:direct",
+          "kind": "variable",
+          "query": "empty",
+          "qrels": [
+            {
+              "file": "django/utils/functional.py",
+              "name": "empty",
+              "label": "Variable",
+              "grade": 2,
+              "line": 258,
+              "evidence": "empty = object()"
+            }
+          ]
+        },
+        {
+          "id": "variable:empty:natural",
+          "kind": "variable",
+          "query": "Find empty in functional.py",
+          "qrels": [
+            {
+              "file": "django/utils/functional.py",
+              "name": "empty",
+              "label": "Variable",
+              "grade": 2,
+              "line": 258,
+              "evidence": "empty = object()"
+            }
+          ]
+        },
+        {
+          "id": "label:empty",
+          "kind": "label",
+          "query": "empty",
+          "label": "Variable",
+          "qrels": [
+            {
+              "file": "django/utils/functional.py",
+              "name": "empty",
+              "label": "Variable",
+              "grade": 2,
+              "line": 258,
+              "evidence": "empty = object()"
+            }
+          ]
+        },
+        {
+          "id": "variable:EMPTY_VALUES:direct",
+          "kind": "variable",
+          "query": "EMPTY_VALUES",
+          "qrels": [
+            {
+              "file": "django/core/validators.py",
+              "name": "EMPTY_VALUES",
+              "label": "Variable",
+              "grade": 2,
+              "line": 19,
+              "evidence": "EMPTY_VALUES = (None, \"\", [], (), {})"
+            }
+          ]
+        },
+        {
+          "id": "variable:EMPTY_VALUES:natural",
+          "kind": "variable",
+          "query": "Find EMPTY_VALUES in validators.py",
+          "qrels": [
+            {
+              "file": "django/core/validators.py",
+              "name": "EMPTY_VALUES",
+              "label": "Variable",
+              "grade": 2,
+              "line": 19,
+              "evidence": "EMPTY_VALUES = (None, \"\", [], (), {})"
+            }
+          ]
+        },
+        {
+          "id": "label:EMPTY_VALUES",
+          "kind": "label",
+          "query": "EMPTY_VALUES",
+          "label": "Variable",
+          "qrels": [
+            {
+              "file": "django/core/validators.py",
+              "name": "EMPTY_VALUES",
+              "label": "Variable",
+              "grade": 2,
+              "line": 19,
+              "evidence": "EMPTY_VALUES = (None, \"\", [], (), {})"
+            }
+          ]
+        },
+        {
+          "id": "variable:validate_email:direct",
+          "kind": "variable",
+          "query": "validate_email",
+          "qrels": [
+            {
+              "file": "django/core/validators.py",
+              "name": "validate_email",
+              "label": "Variable",
+              "grade": 2,
+              "line": 360,
+              "evidence": "validate_email = EmailValidator()"
+            }
+          ]
+        },
+        {
+          "id": "variable:validate_email:natural",
+          "kind": "variable",
+          "query": "Find validate_email in validators.py",
+          "qrels": [
+            {
+              "file": "django/core/validators.py",
+              "name": "validate_email",
+              "label": "Variable",
+              "grade": 2,
+              "line": 360,
+              "evidence": "validate_email = EmailValidator()"
+            }
+          ]
+        },
+        {
+          "id": "label:validate_email",
+          "kind": "label",
+          "query": "validate_email",
+          "label": "Variable",
+          "qrels": [
+            {
+              "file": "django/core/validators.py",
+              "name": "validate_email",
+              "label": "Variable",
+              "grade": 2,
+              "line": 360,
+              "evidence": "validate_email = EmailValidator()"
+            }
+          ]
+        },
+        {
+          "id": "variable:slug_re:direct",
+          "kind": "variable",
+          "query": "slug_re",
+          "qrels": [
+            {
+              "file": "django/core/validators.py",
+              "name": "slug_re",
+              "label": "Variable",
+              "grade": 2,
+              "line": 362,
+              "evidence": "slug_re = _lazy_re_compile(r\"^[-a-zA-Z0-9_]+\\Z\")"
+            }
+          ]
+        },
+        {
+          "id": "variable:slug_re:natural",
+          "kind": "variable",
+          "query": "Find slug_re in validators.py",
+          "qrels": [
+            {
+              "file": "django/core/validators.py",
+              "name": "slug_re",
+              "label": "Variable",
+              "grade": 2,
+              "line": 362,
+              "evidence": "slug_re = _lazy_re_compile(r\"^[-a-zA-Z0-9_]+\\Z\")"
+            }
+          ]
+        },
+        {
+          "id": "label:slug_re",
+          "kind": "label",
+          "query": "slug_re",
+          "label": "Variable",
+          "qrels": [
+            {
+              "file": "django/core/validators.py",
+              "name": "slug_re",
+              "label": "Variable",
+              "grade": 2,
+              "line": 362,
+              "evidence": "slug_re = _lazy_re_compile(r\"^[-a-zA-Z0-9_]+\\Z\")"
+            }
+          ]
+        },
+        {
+          "id": "variable:ip_address_validator_map:direct",
+          "kind": "variable",
+          "query": "ip_address_validator_map",
+          "qrels": [
+            {
+              "file": "django/core/validators.py",
+              "name": "ip_address_validator_map",
+              "label": "Variable",
+              "grade": 2,
+              "line": 415,
+              "evidence": "ip_address_validator_map = {"
+            }
+          ]
+        },
+        {
+          "id": "variable:ip_address_validator_map:natural",
+          "kind": "variable",
+          "query": "Find ip_address_validator_map in validators.py",
+          "qrels": [
+            {
+              "file": "django/core/validators.py",
+              "name": "ip_address_validator_map",
+              "label": "Variable",
+              "grade": 2,
+              "line": 415,
+              "evidence": "ip_address_validator_map = {"
+            }
+          ]
+        },
+        {
+          "id": "label:ip_address_validator_map",
+          "kind": "label",
+          "query": "ip_address_validator_map",
+          "label": "Variable",
+          "qrels": [
+            {
+              "file": "django/core/validators.py",
+              "name": "ip_address_validator_map",
+              "label": "Variable",
+              "grade": 2,
+              "line": 415,
+              "evidence": "ip_address_validator_map = {"
+            }
+          ]
+        },
+        {
+          "id": "symbol:normalize:direct",
+          "kind": "symbol",
+          "query": "normalize",
+          "qrels": [
+            {
+              "file": "django/utils/regex_helper.py",
+              "name": "normalize",
+              "label": "Function",
+              "grade": 2,
+              "line": 42,
+              "evidence": "def normalize(pattern):"
+            }
+          ]
+        },
+        {
+          "id": "symbol:normalize:natural",
+          "kind": "symbol",
+          "query": "Find normalize in regex_helper.py",
+          "qrels": [
+            {
+              "file": "django/utils/regex_helper.py",
+              "name": "normalize",
+              "label": "Function",
+              "grade": 2,
+              "line": 42,
+              "evidence": "def normalize(pattern):"
+            }
+          ]
+        },
+        {
+          "id": "symbol:get_quantifier:direct",
+          "kind": "symbol",
+          "query": "get_quantifier",
+          "qrels": [
+            {
+              "file": "django/utils/regex_helper.py",
+              "name": "get_quantifier",
+              "label": "Function",
+              "grade": 2,
+              "line": 238,
+              "evidence": "def get_quantifier(ch, input_iter):"
+            }
+          ]
+        },
+        {
+          "id": "symbol:get_quantifier:natural",
+          "kind": "symbol",
+          "query": "Find get_quantifier in regex_helper.py",
+          "qrels": [
+            {
+              "file": "django/utils/regex_helper.py",
+              "name": "get_quantifier",
+              "label": "Function",
+              "grade": 2,
+              "line": 238,
+              "evidence": "def get_quantifier(ch, input_iter):"
+            }
+          ]
+        },
+        {
+          "id": "symbol:validate_integer:direct",
+          "kind": "symbol",
+          "query": "validate_integer",
+          "qrels": [
+            {
+              "file": "django/core/validators.py",
+              "name": "validate_integer",
+              "label": "Function",
+              "grade": 2,
+              "line": 208,
+              "evidence": "def validate_integer(value):"
+            }
+          ]
+        },
+        {
+          "id": "symbol:validate_integer:natural",
+          "kind": "symbol",
+          "query": "Find validate_integer in validators.py",
+          "qrels": [
+            {
+              "file": "django/core/validators.py",
+              "name": "validate_integer",
+              "label": "Function",
+              "grade": 2,
+              "line": 208,
+              "evidence": "def validate_integer(value):"
+            }
+          ]
+        },
+        {
+          "id": "symbol:validate_ipv4_address:direct",
+          "kind": "symbol",
+          "query": "validate_ipv4_address",
+          "qrels": [
+            {
+              "file": "django/core/validators.py",
+              "name": "validate_ipv4_address",
+              "label": "Function",
+              "grade": 2,
+              "line": 381,
+              "evidence": "def validate_ipv4_address(value):"
+            }
+          ]
+        },
+        {
+          "id": "symbol:validate_ipv4_address:natural",
+          "kind": "symbol",
+          "query": "Find validate_ipv4_address in validators.py",
+          "qrels": [
+            {
+              "file": "django/core/validators.py",
+              "name": "validate_ipv4_address",
+              "label": "Function",
+              "grade": 2,
+              "line": 381,
+              "evidence": "def validate_ipv4_address(value):"
+            }
+          ]
+        },
+        {
+          "id": "symbol:EmailValidator:direct",
+          "kind": "symbol",
+          "query": "EmailValidator",
+          "qrels": [
+            {
+              "file": "django/core/validators.py",
+              "name": "EmailValidator",
+              "label": "Class",
+              "grade": 2,
+              "line": 213,
+              "evidence": "class EmailValidator:"
+            }
+          ]
+        },
+        {
+          "id": "symbol:EmailValidator:natural",
+          "kind": "symbol",
+          "query": "Find EmailValidator in validators.py",
+          "qrels": [
+            {
+              "file": "django/core/validators.py",
+              "name": "EmailValidator",
+              "label": "Class",
+              "grade": 2,
+              "line": 213,
+              "evidence": "class EmailValidator:"
+            }
+          ]
+        },
+        {
+          "id": "broad:email domain validation",
+          "kind": "broad",
+          "query": "email domain validation",
+          "qrels": [
+            {
+              "file": "django/core/validators.py",
+              "name": "EmailValidator",
+              "label": null,
+              "grade": 2,
+              "line": 213,
+              "evidence": "class EmailValidator:"
+            },
+            {
+              "file": "django/core/validators.py",
+              "name": "DomainNameValidator",
+              "label": null,
+              "grade": 1,
+              "line": 72,
+              "evidence": "class DomainNameValidator(RegexValidator):"
+            },
+            {
+              "file": "django/core/validators.py",
+              "name": "validate_email",
+              "label": null,
+              "grade": 1,
+              "line": 360,
+              "evidence": "validate_email = EmailValidator()"
+            }
+          ]
+        },
+        {
+          "id": "broad:regex normalize pattern",
+          "kind": "broad",
+          "query": "regex normalize pattern",
+          "qrels": [
+            {
+              "file": "django/utils/regex_helper.py",
+              "name": "normalize",
+              "label": null,
+              "grade": 2,
+              "line": 42,
+              "evidence": "def normalize(pattern):"
+            },
+            {
+              "file": "django/utils/regex_helper.py",
+              "name": "_lazy_re_compile",
+              "label": null,
+              "grade": 1,
+              "line": 343,
+              "evidence": "def _lazy_re_compile(regex, flags=0):"
+            },
+            {
+              "file": "django/utils/regex_helper.py",
+              "name": "ESCAPE_MAPPINGS",
+              "label": null,
+              "grade": 1,
+              "line": 16,
+              "evidence": "ESCAPE_MAPPINGS = {"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "kubernetes",
+      "repository": "kubernetes/kubernetes",
+      "sha": "ce9710e510979a14cdbe27f70fd695cf5a703db7",
+      "split": "holdout",
+      "queries": [
+        {
+          "id": "variable:fileModeErrorMsg:direct",
+          "kind": "variable",
+          "query": "fileModeErrorMsg",
+          "qrels": [
+            {
+              "file": "pkg/apis/core/validation/validation.go",
+              "name": "fileModeErrorMsg",
+              "label": "Variable",
+              "grade": 2,
+              "line": 85,
+              "evidence": "var fileModeErrorMsg = \"must be a number between 0 and 0777 (octal), both inclusive\""
+            }
+          ]
+        },
+        {
+          "id": "variable:fileModeErrorMsg:natural",
+          "kind": "variable",
+          "query": "Find fileModeErrorMsg in validation.go",
+          "qrels": [
+            {
+              "file": "pkg/apis/core/validation/validation.go",
+              "name": "fileModeErrorMsg",
+              "label": "Variable",
+              "grade": 2,
+              "line": 85,
+              "evidence": "var fileModeErrorMsg = \"must be a number between 0 and 0777 (octal), both inclusive\""
+            }
+          ]
+        },
+        {
+          "id": "label:fileModeErrorMsg",
+          "kind": "label",
+          "query": "fileModeErrorMsg",
+          "label": "Variable",
+          "qrels": [
+            {
+              "file": "pkg/apis/core/validation/validation.go",
+              "name": "fileModeErrorMsg",
+              "label": "Variable",
+              "grade": 2,
+              "line": 85,
+              "evidence": "var fileModeErrorMsg = \"must be a number between 0 and 0777 (octal), both inclusive\""
+            }
+          ]
+        },
+        {
+          "id": "variable:allowedEphemeralContainerFields:direct",
+          "kind": "variable",
+          "query": "allowedEphemeralContainerFields",
+          "qrels": [
+            {
+              "file": "pkg/apis/core/validation/validation.go",
+              "name": "allowedEphemeralContainerFields",
+              "label": "Variable",
+              "grade": 2,
+              "line": 99,
+              "evidence": "var allowedEphemeralContainerFields = map[string]bool{"
+            }
+          ]
+        },
+        {
+          "id": "variable:allowedEphemeralContainerFields:natural",
+          "kind": "variable",
+          "query": "Find allowedEphemeralContainerFields in validation.go",
+          "qrels": [
+            {
+              "file": "pkg/apis/core/validation/validation.go",
+              "name": "allowedEphemeralContainerFields",
+              "label": "Variable",
+              "grade": 2,
+              "line": 99,
+              "evidence": "var allowedEphemeralContainerFields = map[string]bool{"
+            }
+          ]
+        },
+        {
+          "id": "label:allowedEphemeralContainerFields",
+          "kind": "label",
+          "query": "allowedEphemeralContainerFields",
+          "label": "Variable",
+          "qrels": [
+            {
+              "file": "pkg/apis/core/validation/validation.go",
+              "name": "allowedEphemeralContainerFields",
+              "label": "Variable",
+              "grade": 2,
+              "line": 99,
+              "evidence": "var allowedEphemeralContainerFields = map[string]bool{"
+            }
+          ]
+        },
+        {
+          "id": "variable:validOS:direct",
+          "kind": "variable",
+          "query": "validOS",
+          "qrels": [
+            {
+              "file": "pkg/apis/core/validation/validation.go",
+              "name": "validOS",
+              "label": "Variable",
+              "grade": 2,
+              "line": 128,
+              "evidence": "var validOS = sets.New(core.Linux, core.Windows)"
+            }
+          ]
+        },
+        {
+          "id": "variable:validOS:natural",
+          "kind": "variable",
+          "query": "Find validOS in validation.go",
+          "qrels": [
+            {
+              "file": "pkg/apis/core/validation/validation.go",
+              "name": "validOS",
+              "label": "Variable",
+              "grade": 2,
+              "line": 128,
+              "evidence": "var validOS = sets.New(core.Linux, core.Windows)"
+            }
+          ]
+        },
+        {
+          "id": "label:validOS",
+          "kind": "label",
+          "query": "validOS",
+          "label": "Variable",
+          "qrels": [
+            {
+              "file": "pkg/apis/core/validation/validation.go",
+              "name": "validOS",
+              "label": "Variable",
+              "grade": 2,
+              "line": 128,
+              "evidence": "var validOS = sets.New(core.Linux, core.Windows)"
+            }
+          ]
+        },
+        {
+          "id": "variable:nodeDeclaredFeatureRegexp:direct",
+          "kind": "variable",
+          "query": "nodeDeclaredFeatureRegexp",
+          "qrels": [
+            {
+              "file": "pkg/apis/core/validation/validation.go",
+              "name": "nodeDeclaredFeatureRegexp",
+              "label": "Variable",
+              "grade": 2,
+              "line": 94,
+              "evidence": "var nodeDeclaredFeatureRegexp = regexp.MustCompile(`^[A-Z][a-zA-Z0-9]*(\\/[a-zA-Z][a-zA-Z0-9]*)*$`)"
+            }
+          ]
+        },
+        {
+          "id": "variable:nodeDeclaredFeatureRegexp:natural",
+          "kind": "variable",
+          "query": "Find nodeDeclaredFeatureRegexp in validation.go",
+          "qrels": [
+            {
+              "file": "pkg/apis/core/validation/validation.go",
+              "name": "nodeDeclaredFeatureRegexp",
+              "label": "Variable",
+              "grade": 2,
+              "line": 94,
+              "evidence": "var nodeDeclaredFeatureRegexp = regexp.MustCompile(`^[A-Z][a-zA-Z0-9]*(\\/[a-zA-Z][a-zA-Z0-9]*)*$`)"
+            }
+          ]
+        },
+        {
+          "id": "label:nodeDeclaredFeatureRegexp",
+          "kind": "label",
+          "query": "nodeDeclaredFeatureRegexp",
+          "label": "Variable",
+          "qrels": [
+            {
+              "file": "pkg/apis/core/validation/validation.go",
+              "name": "nodeDeclaredFeatureRegexp",
+              "label": "Variable",
+              "grade": 2,
+              "line": 94,
+              "evidence": "var nodeDeclaredFeatureRegexp = regexp.MustCompile(`^[A-Z][a-zA-Z0-9]*(\\/[a-zA-Z][a-zA-Z0-9]*)*$`)"
+            }
+          ]
+        },
+        {
+          "id": "variable:UpdateTaintBackoff:direct",
+          "kind": "variable",
+          "query": "UpdateTaintBackoff",
+          "qrels": [
+            {
+              "file": "pkg/controller/controller_utils.go",
+              "name": "UpdateTaintBackoff",
+              "label": "Variable",
+              "grade": 2,
+              "line": 97,
+              "evidence": "var UpdateTaintBackoff = wait.Backoff{"
+            }
+          ]
+        },
+        {
+          "id": "variable:UpdateTaintBackoff:natural",
+          "kind": "variable",
+          "query": "Find UpdateTaintBackoff in controller_utils.go",
+          "qrels": [
+            {
+              "file": "pkg/controller/controller_utils.go",
+              "name": "UpdateTaintBackoff",
+              "label": "Variable",
+              "grade": 2,
+              "line": 97,
+              "evidence": "var UpdateTaintBackoff = wait.Backoff{"
+            }
+          ]
+        },
+        {
+          "id": "label:UpdateTaintBackoff",
+          "kind": "label",
+          "query": "UpdateTaintBackoff",
+          "label": "Variable",
+          "qrels": [
+            {
+              "file": "pkg/controller/controller_utils.go",
+              "name": "UpdateTaintBackoff",
+              "label": "Variable",
+              "grade": 2,
+              "line": 97,
+              "evidence": "var UpdateTaintBackoff = wait.Backoff{"
+            }
+          ]
+        },
+        {
+          "id": "variable:UpdateLabelBackoff:direct",
+          "kind": "variable",
+          "query": "UpdateLabelBackoff",
+          "qrels": [
+            {
+              "file": "pkg/controller/controller_utils.go",
+              "name": "UpdateLabelBackoff",
+              "label": "Variable",
+              "grade": 2,
+              "line": 103,
+              "evidence": "var UpdateLabelBackoff = wait.Backoff{"
+            }
+          ]
+        },
+        {
+          "id": "variable:UpdateLabelBackoff:natural",
+          "kind": "variable",
+          "query": "Find UpdateLabelBackoff in controller_utils.go",
+          "qrels": [
+            {
+              "file": "pkg/controller/controller_utils.go",
+              "name": "UpdateLabelBackoff",
+              "label": "Variable",
+              "grade": 2,
+              "line": 103,
+              "evidence": "var UpdateLabelBackoff = wait.Backoff{"
+            }
+          ]
+        },
+        {
+          "id": "label:UpdateLabelBackoff",
+          "kind": "label",
+          "query": "UpdateLabelBackoff",
+          "label": "Variable",
+          "qrels": [
+            {
+              "file": "pkg/controller/controller_utils.go",
+              "name": "UpdateLabelBackoff",
+              "label": "Variable",
+              "grade": 2,
+              "line": 103,
+              "evidence": "var UpdateLabelBackoff = wait.Backoff{"
+            }
+          ]
+        },
+        {
+          "id": "variable:ExpectationsClock:direct",
+          "kind": "variable",
+          "query": "ExpectationsClock",
+          "qrels": [
+            {
+              "file": "pkg/controller/controller_utils.go",
+              "name": "ExpectationsClock",
+              "label": "Variable",
+              "grade": 2,
+              "line": 313,
+              "evidence": "var ExpectationsClock clock.Clock = clock.RealClock{}"
+            }
+          ]
+        },
+        {
+          "id": "variable:ExpectationsClock:natural",
+          "kind": "variable",
+          "query": "Find ExpectationsClock in controller_utils.go",
+          "qrels": [
+            {
+              "file": "pkg/controller/controller_utils.go",
+              "name": "ExpectationsClock",
+              "label": "Variable",
+              "grade": 2,
+              "line": 313,
+              "evidence": "var ExpectationsClock clock.Clock = clock.RealClock{}"
+            }
+          ]
+        },
+        {
+          "id": "label:ExpectationsClock",
+          "kind": "label",
+          "query": "ExpectationsClock",
+          "label": "Variable",
+          "qrels": [
+            {
+              "file": "pkg/controller/controller_utils.go",
+              "name": "ExpectationsClock",
+              "label": "Variable",
+              "grade": 2,
+              "line": 313,
+              "evidence": "var ExpectationsClock clock.Clock = clock.RealClock{}"
+            }
+          ]
+        },
+        {
+          "id": "symbol:ValidateAnnotations:direct",
+          "kind": "symbol",
+          "query": "ValidateAnnotations",
+          "qrels": [
+            {
+              "file": "pkg/apis/core/validation/validation.go",
+              "name": "ValidateAnnotations",
+              "label": "Function",
+              "grade": 2,
+              "line": 152,
+              "evidence": "func ValidateAnnotations(annotations map[string]string, fldPath *field.Path) field.ErrorList {"
+            }
+          ]
+        },
+        {
+          "id": "symbol:ValidateAnnotations:natural",
+          "kind": "symbol",
+          "query": "Find ValidateAnnotations in validation.go",
+          "qrels": [
+            {
+              "file": "pkg/apis/core/validation/validation.go",
+              "name": "ValidateAnnotations",
+              "label": "Function",
+              "grade": 2,
+              "line": 152,
+              "evidence": "func ValidateAnnotations(annotations map[string]string, fldPath *field.Path) field.ErrorList {"
+            }
+          ]
+        },
+        {
+          "id": "symbol:ValidateQualifiedName:direct",
+          "kind": "symbol",
+          "query": "ValidateQualifiedName",
+          "qrels": [
+            {
+              "file": "pkg/apis/core/validation/validation.go",
+              "name": "ValidateQualifiedName",
+              "label": "Function",
+              "grade": 2,
+              "line": 178,
+              "evidence": "func ValidateQualifiedName(value string, fldPath *field.Path) field.ErrorList {"
+            }
+          ]
+        },
+        {
+          "id": "symbol:ValidateQualifiedName:natural",
+          "kind": "symbol",
+          "query": "Find ValidateQualifiedName in validation.go",
+          "qrels": [
+            {
+              "file": "pkg/apis/core/validation/validation.go",
+              "name": "ValidateQualifiedName",
+              "label": "Function",
+              "grade": 2,
+              "line": 178,
+              "evidence": "func ValidateQualifiedName(value string, fldPath *field.Path) field.ErrorList {"
+            }
+          ]
+        },
+        {
+          "id": "symbol:NewControllerExpectations:direct",
+          "kind": "symbol",
+          "query": "NewControllerExpectations",
+          "qrels": [
+            {
+              "file": "pkg/controller/controller_utils.go",
+              "name": "NewControllerExpectations",
+              "label": "Function",
+              "grade": 2,
+              "line": 316,
+              "evidence": "func NewControllerExpectations() *ControllerExpectations {"
+            }
+          ]
+        },
+        {
+          "id": "symbol:NewControllerExpectations:natural",
+          "kind": "symbol",
+          "query": "Find NewControllerExpectations in controller_utils.go",
+          "qrels": [
+            {
+              "file": "pkg/controller/controller_utils.go",
+              "name": "NewControllerExpectations",
+              "label": "Function",
+              "grade": 2,
+              "line": 316,
+              "evidence": "func NewControllerExpectations() *ControllerExpectations {"
+            }
+          ]
+        },
+        {
+          "id": "symbol:BuildContainerID:direct",
+          "kind": "symbol",
+          "query": "BuildContainerID",
+          "qrels": [
+            {
+              "file": "pkg/kubelet/container/runtime.go",
+              "name": "BuildContainerID",
+              "label": "Function",
+              "grade": 2,
+              "line": 267,
+              "evidence": "func BuildContainerID(typ, ID string) ContainerID {"
+            }
+          ]
+        },
+        {
+          "id": "symbol:BuildContainerID:natural",
+          "kind": "symbol",
+          "query": "Find BuildContainerID in runtime.go",
+          "qrels": [
+            {
+              "file": "pkg/kubelet/container/runtime.go",
+              "name": "BuildContainerID",
+              "label": "Function",
+              "grade": 2,
+              "line": 267,
+              "evidence": "func BuildContainerID(typ, ID string) ContainerID {"
+            }
+          ]
+        },
+        {
+          "id": "symbol:ParseContainerID:direct",
+          "kind": "symbol",
+          "query": "ParseContainerID",
+          "qrels": [
+            {
+              "file": "pkg/kubelet/container/runtime.go",
+              "name": "ParseContainerID",
+              "label": "Function",
+              "grade": 2,
+              "line": 272,
+              "evidence": "func ParseContainerID(logger klog.Logger, containerID string) ContainerID {"
+            }
+          ]
+        },
+        {
+          "id": "symbol:ParseContainerID:natural",
+          "kind": "symbol",
+          "query": "Find ParseContainerID in runtime.go",
+          "qrels": [
+            {
+              "file": "pkg/kubelet/container/runtime.go",
+              "name": "ParseContainerID",
+              "label": "Function",
+              "grade": 2,
+              "line": 272,
+              "evidence": "func ParseContainerID(logger klog.Logger, containerID string) ContainerID {"
+            }
+          ]
+        },
+        {
+          "id": "broad:pod annotations validation",
+          "kind": "broad",
+          "query": "pod annotations validation",
+          "qrels": [
+            {
+              "file": "pkg/apis/core/validation/validation.go",
+              "name": "ValidatePodSpecificAnnotations",
+              "label": null,
+              "grade": 2,
+              "line": 204,
+              "evidence": "func ValidatePodSpecificAnnotations(annotations map[string]string, spec *core.PodSpec, fldPath *field.Path, opts PodValidationOptions) field.ErrorList {"
+            },
+            {
+              "file": "pkg/apis/core/validation/validation.go",
+              "name": "ValidateAnnotations",
+              "label": null,
+              "grade": 1,
+              "line": 152,
+              "evidence": "func ValidateAnnotations(annotations map[string]string, fldPath *field.Path) field.ErrorList {"
+            },
+            {
+              "file": "pkg/apis/core/validation/validation.go",
+              "name": "ValidateUserAnnotations",
+              "label": null,
+              "grade": 1,
+              "line": 157,
+              "evidence": "func ValidateUserAnnotations(userAnnotations map[string]string, fldPath *field.Path) field.ErrorList {"
+            }
+          ]
+        },
+        {
+          "id": "broad:controller expectations timeout",
+          "kind": "broad",
+          "query": "controller expectations timeout",
+          "qrels": [
+            {
+              "file": "pkg/controller/controller_utils.go",
+              "name": "ExpectationsTimeout",
+              "label": null,
+              "grade": 2,
+              "line": 72,
+              "evidence": "ExpectationsTimeout = 5 * time.Minute"
+            },
+            {
+              "file": "pkg/controller/controller_utils.go",
+              "name": "NewControllerExpectations",
+              "label": null,
+              "grade": 1,
+              "line": 316,
+              "evidence": "func NewControllerExpectations() *ControllerExpectations {"
+            },
+            {
+              "file": "pkg/controller/controller_utils.go",
+              "name": "ControllerExpectations",
+              "label": null,
+              "grade": 1,
+              "line": 169,
+              "evidence": "type ControllerExpectations struct {"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cbm",
+      "repository": "DeusData/codebase-memory-mcp",
+      "sha": "d5e39e5a4838bbc6988dae487dbdb75fa914b64f",
+      "split": "holdout",
+      "queries": [
+        {
+          "id": "variable:TOOLS:direct",
+          "kind": "variable",
+          "query": "TOOLS",
+          "qrels": [
+            {
+              "file": "src/mcp/mcp.c",
+              "name": "TOOLS",
+              "label": "Variable",
+              "grade": 2,
+              "line": 537,
+              "evidence": "static const tool_def_t TOOLS[] = {"
+            }
+          ]
+        },
+        {
+          "id": "variable:TOOLS:natural",
+          "kind": "variable",
+          "query": "Find TOOLS in mcp.c",
+          "qrels": [
+            {
+              "file": "src/mcp/mcp.c",
+              "name": "TOOLS",
+              "label": "Variable",
+              "grade": 2,
+              "line": 537,
+              "evidence": "static const tool_def_t TOOLS[] = {"
+            }
+          ]
+        },
+        {
+          "id": "label:TOOLS",
+          "kind": "label",
+          "query": "TOOLS",
+          "label": "Variable",
+          "qrels": [
+            {
+              "file": "src/mcp/mcp.c",
+              "name": "TOOLS",
+              "label": "Variable",
+              "grade": 2,
+              "line": 537,
+              "evidence": "static const tool_def_t TOOLS[] = {"
+            }
+          ]
+        },
+        {
+          "id": "variable:TOOL_COUNT:direct",
+          "kind": "variable",
+          "query": "TOOL_COUNT",
+          "qrels": [
+            {
+              "file": "src/mcp/mcp.c",
+              "name": "TOOL_COUNT",
+              "label": "Variable",
+              "grade": 2,
+              "line": 887,
+              "evidence": "static const int TOOL_COUNT = sizeof(TOOLS) / sizeof(TOOLS[0]);"
+            }
+          ]
+        },
+        {
+          "id": "variable:TOOL_COUNT:natural",
+          "kind": "variable",
+          "query": "Find TOOL_COUNT in mcp.c",
+          "qrels": [
+            {
+              "file": "src/mcp/mcp.c",
+              "name": "TOOL_COUNT",
+              "label": "Variable",
+              "grade": 2,
+              "line": 887,
+              "evidence": "static const int TOOL_COUNT = sizeof(TOOLS) / sizeof(TOOLS[0]);"
+            }
+          ]
+        },
+        {
+          "id": "label:TOOL_COUNT",
+          "kind": "label",
+          "query": "TOOL_COUNT",
+          "label": "Variable",
+          "qrels": [
+            {
+              "file": "src/mcp/mcp.c",
+              "name": "TOOL_COUNT",
+              "label": "Variable",
+              "grade": 2,
+              "line": 887,
+              "evidence": "static const int TOOL_COUNT = sizeof(TOOLS) / sizeof(TOOLS[0]);"
+            }
+          ]
+        },
+        {
+          "id": "variable:TOOL_ANNOTATIONS:direct",
+          "kind": "variable",
+          "query": "TOOL_ANNOTATIONS",
+          "qrels": [
+            {
+              "file": "src/mcp/mcp.c",
+              "name": "TOOL_ANNOTATIONS",
+              "label": "Variable",
+              "grade": 2,
+              "line": 919,
+              "evidence": "static const tool_annotation_def_t TOOL_ANNOTATIONS[] = {"
+            }
+          ]
+        },
+        {
+          "id": "variable:TOOL_ANNOTATIONS:natural",
+          "kind": "variable",
+          "query": "Find TOOL_ANNOTATIONS in mcp.c",
+          "qrels": [
+            {
+              "file": "src/mcp/mcp.c",
+              "name": "TOOL_ANNOTATIONS",
+              "label": "Variable",
+              "grade": 2,
+              "line": 919,
+              "evidence": "static const tool_annotation_def_t TOOL_ANNOTATIONS[] = {"
+            }
+          ]
+        },
+        {
+          "id": "label:TOOL_ANNOTATIONS",
+          "kind": "label",
+          "query": "TOOL_ANNOTATIONS",
+          "label": "Variable",
+          "qrels": [
+            {
+              "file": "src/mcp/mcp.c",
+              "name": "TOOL_ANNOTATIONS",
+              "label": "Variable",
+              "grade": 2,
+              "line": 919,
+              "evidence": "static const tool_annotation_def_t TOOL_ANNOTATIONS[] = {"
+            }
+          ]
+        },
+        {
+          "id": "variable:BM25_LABEL_WEIGHT:direct",
+          "kind": "variable",
+          "query": "BM25_LABEL_WEIGHT",
+          "qrels": [
+            {
+              "file": "src/mcp/mcp.c",
+              "name": "BM25_LABEL_WEIGHT",
+              "label": "Variable",
+              "grade": 2,
+              "line": 4145,
+              "evidence": "static const double BM25_LABEL_WEIGHT = 1.0;"
+            }
+          ]
+        },
+        {
+          "id": "variable:BM25_LABEL_WEIGHT:natural",
+          "kind": "variable",
+          "query": "Find BM25_LABEL_WEIGHT in mcp.c",
+          "qrels": [
+            {
+              "file": "src/mcp/mcp.c",
+              "name": "BM25_LABEL_WEIGHT",
+              "label": "Variable",
+              "grade": 2,
+              "line": 4145,
+              "evidence": "static const double BM25_LABEL_WEIGHT = 1.0;"
+            }
+          ]
+        },
+        {
+          "id": "label:BM25_LABEL_WEIGHT",
+          "kind": "label",
+          "query": "BM25_LABEL_WEIGHT",
+          "label": "Variable",
+          "qrels": [
+            {
+              "file": "src/mcp/mcp.c",
+              "name": "BM25_LABEL_WEIGHT",
+              "label": "Variable",
+              "grade": 2,
+              "line": 4145,
+              "evidence": "static const double BM25_LABEL_WEIGHT = 1.0;"
+            }
+          ]
+        },
+        {
+          "id": "variable:BM25_LABEL_WEIGHT_SCOPED:direct",
+          "kind": "variable",
+          "query": "BM25_LABEL_WEIGHT_SCOPED",
+          "qrels": [
+            {
+              "file": "src/mcp/mcp.c",
+              "name": "BM25_LABEL_WEIGHT_SCOPED",
+              "label": "Variable",
+              "grade": 2,
+              "line": 4146,
+              "evidence": "static const double BM25_LABEL_WEIGHT_SCOPED = 0.0;"
+            }
+          ]
+        },
+        {
+          "id": "variable:BM25_LABEL_WEIGHT_SCOPED:natural",
+          "kind": "variable",
+          "query": "Find BM25_LABEL_WEIGHT_SCOPED in mcp.c",
+          "qrels": [
+            {
+              "file": "src/mcp/mcp.c",
+              "name": "BM25_LABEL_WEIGHT_SCOPED",
+              "label": "Variable",
+              "grade": 2,
+              "line": 4146,
+              "evidence": "static const double BM25_LABEL_WEIGHT_SCOPED = 0.0;"
+            }
+          ]
+        },
+        {
+          "id": "label:BM25_LABEL_WEIGHT_SCOPED",
+          "kind": "label",
+          "query": "BM25_LABEL_WEIGHT_SCOPED",
+          "label": "Variable",
+          "qrels": [
+            {
+              "file": "src/mcp/mcp.c",
+              "name": "BM25_LABEL_WEIGHT_SCOPED",
+              "label": "Variable",
+              "grade": 2,
+              "line": 4146,
+              "evidence": "static const double BM25_LABEL_WEIGHT_SCOPED = 0.0;"
+            }
+          ]
+        },
+        {
+          "id": "variable:ST_WRITE_CACHE_SQL:direct",
+          "kind": "variable",
+          "query": "ST_WRITE_CACHE_SQL",
+          "qrels": [
+            {
+              "file": "src/store/store.c",
+              "name": "ST_WRITE_CACHE_SQL",
+              "label": "Variable",
+              "grade": 2,
+              "line": 758,
+              "evidence": "static const char ST_WRITE_CACHE_SQL[] = \"PRAGMA cache_size = -65536;\";"
+            }
+          ]
+        },
+        {
+          "id": "variable:ST_WRITE_CACHE_SQL:natural",
+          "kind": "variable",
+          "query": "Find ST_WRITE_CACHE_SQL in store.c",
+          "qrels": [
+            {
+              "file": "src/store/store.c",
+              "name": "ST_WRITE_CACHE_SQL",
+              "label": "Variable",
+              "grade": 2,
+              "line": 758,
+              "evidence": "static const char ST_WRITE_CACHE_SQL[] = \"PRAGMA cache_size = -65536;\";"
+            }
+          ]
+        },
+        {
+          "id": "label:ST_WRITE_CACHE_SQL",
+          "kind": "label",
+          "query": "ST_WRITE_CACHE_SQL",
+          "label": "Variable",
+          "qrels": [
+            {
+              "file": "src/store/store.c",
+              "name": "ST_WRITE_CACHE_SQL",
+              "label": "Variable",
+              "grade": 2,
+              "line": 758,
+              "evidence": "static const char ST_WRITE_CACHE_SQL[] = \"PRAGMA cache_size = -65536;\";"
+            }
+          ]
+        },
+        {
+          "id": "symbol:cbm_path_join:direct",
+          "kind": "symbol",
+          "query": "cbm_path_join",
+          "qrels": [
+            {
+              "file": "src/foundation/str_util.c",
+              "name": "cbm_path_join",
+              "label": "Function",
+              "grade": 2,
+              "line": 17,
+              "evidence": "char *cbm_path_join(CBMArena *a, const char *base, const char *name) {"
+            }
+          ]
+        },
+        {
+          "id": "symbol:cbm_path_join:natural",
+          "kind": "symbol",
+          "query": "Find cbm_path_join in str_util.c",
+          "qrels": [
+            {
+              "file": "src/foundation/str_util.c",
+              "name": "cbm_path_join",
+              "label": "Function",
+              "grade": 2,
+              "line": 17,
+              "evidence": "char *cbm_path_join(CBMArena *a, const char *base, const char *name) {"
+            }
+          ]
+        },
+        {
+          "id": "symbol:cbm_str_split:direct",
+          "kind": "symbol",
+          "query": "cbm_str_split",
+          "qrels": [
+            {
+              "file": "src/foundation/str_util.c",
+              "name": "cbm_str_split",
+              "label": "Function",
+              "grade": 2,
+              "line": 210,
+              "evidence": "char **cbm_str_split(CBMArena *a, const char *s, char delim, int *out_count) {"
+            }
+          ]
+        },
+        {
+          "id": "symbol:cbm_str_split:natural",
+          "kind": "symbol",
+          "query": "Find cbm_str_split in str_util.c",
+          "qrels": [
+            {
+              "file": "src/foundation/str_util.c",
+              "name": "cbm_str_split",
+              "label": "Function",
+              "grade": 2,
+              "line": 210,
+              "evidence": "char **cbm_str_split(CBMArena *a, const char *s, char delim, int *out_count) {"
+            }
+          ]
+        },
+        {
+          "id": "symbol:cbm_jsonrpc_parse:direct",
+          "kind": "symbol",
+          "query": "cbm_jsonrpc_parse",
+          "qrels": [
+            {
+              "file": "src/mcp/mcp.c",
+              "name": "cbm_jsonrpc_parse",
+              "label": "Function",
+              "grade": 2,
+              "line": 245,
+              "evidence": "int cbm_jsonrpc_parse(const char *line, cbm_jsonrpc_request_t *out) {"
+            }
+          ]
+        },
+        {
+          "id": "symbol:cbm_jsonrpc_parse:natural",
+          "kind": "symbol",
+          "query": "Find cbm_jsonrpc_parse in mcp.c",
+          "qrels": [
+            {
+              "file": "src/mcp/mcp.c",
+              "name": "cbm_jsonrpc_parse",
+              "label": "Function",
+              "grade": 2,
+              "line": 245,
+              "evidence": "int cbm_jsonrpc_parse(const char *line, cbm_jsonrpc_request_t *out) {"
+            }
+          ]
+        },
+        {
+          "id": "symbol:cbm_store_fts_rebuild:direct",
+          "kind": "symbol",
+          "query": "cbm_store_fts_rebuild",
+          "qrels": [
+            {
+              "file": "src/store/store.c",
+              "name": "cbm_store_fts_rebuild",
+              "label": "Function",
+              "grade": 2,
+              "line": 680,
+              "evidence": "int cbm_store_fts_rebuild(cbm_store_t *s, const char *project, int64_t after_id) {"
+            }
+          ]
+        },
+        {
+          "id": "symbol:cbm_store_fts_rebuild:natural",
+          "kind": "symbol",
+          "query": "Find cbm_store_fts_rebuild in store.c",
+          "qrels": [
+            {
+              "file": "src/store/store.c",
+              "name": "cbm_store_fts_rebuild",
+              "label": "Function",
+              "grade": 2,
+              "line": 680,
+              "evidence": "int cbm_store_fts_rebuild(cbm_store_t *s, const char *project, int64_t after_id) {"
+            }
+          ]
+        },
+        {
+          "id": "broad:bm25 search graph candidate",
+          "kind": "broad",
+          "query": "bm25 search graph candidate",
+          "qrels": [
+            {
+              "file": "src/mcp/mcp.c",
+              "name": "bm25_count_candidates",
+              "label": null,
+              "grade": 2,
+              "line": 4524,
+              "evidence": "static int bm25_count_candidates(sqlite3 *db, const bm25_filters_t *f, int inner_limit) {"
+            },
+            {
+              "file": "src/mcp/mcp.c",
+              "name": "bm25_window_saturated",
+              "label": null,
+              "grade": 1,
+              "line": 4506,
+              "evidence": "static bool bm25_window_saturated(sqlite3 *db, const char *fts_query) {"
+            },
+            {
+              "file": "src/mcp/mcp.c",
+              "name": "bm25_build_match",
+              "label": null,
+              "grade": 1,
+              "line": 4171,
+              "evidence": "static int bm25_build_match(const char *query, char *out, size_t out_size) {"
+            }
+          ]
+        },
+        {
+          "id": "broad:path join split",
+          "kind": "broad",
+          "query": "path join split",
+          "qrels": [
+            {
+              "file": "src/foundation/str_util.c",
+              "name": "cbm_path_join",
+              "label": null,
+              "grade": 2,
+              "line": 17,
+              "evidence": "char *cbm_path_join(CBMArena *a, const char *base, const char *name) {"
+            },
+            {
+              "file": "src/foundation/str_util.c",
+              "name": "cbm_path_join_n",
+              "label": null,
+              "grade": 1,
+              "line": 60,
+              "evidence": "char *cbm_path_join_n(CBMArena *a, const char **parts, int n) {"
+            },
+            {
+              "file": "src/foundation/str_util.c",
+              "name": "cbm_str_split",
+              "label": null,
+              "grade": 1,
+              "line": 210,
+              "evidence": "char **cbm_str_split(CBMArena *a, const char *s, char delim, int *out_count) {"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
