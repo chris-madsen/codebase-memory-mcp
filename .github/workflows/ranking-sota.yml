@@ -1,0 +1,56 @@
+name: CBM ranking SOTA replay (no rebuild or indexing)
+on:
+  push:
+    branches: ['research/3131-ranking-sota']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: cbm-ranking-sota-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  corpus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        corpus: [zod, django, kubernetes, cbm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify the exact frozen lab run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/46478872702" --jq .head_sha)" = 98f93d73dc3e80f17ad984ae2b63ab3477c2c50f
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: frozen-native-A-binary
+          run-id: 46478872702
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/binary
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: frozen-graph-${{ matrix.corpus }}
+          run-id: 46478872702
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/snapshot
+      - name: Replay competing rankers on the original verified native graph
+        run: |
+          set -euo pipefail
+          (cd "$RUNNER_TEMP/binary" && sha256sum -c SHA256SUMS)
+          git init "$RUNNER_TEMP/sql-source"
+          git -C "$RUNNER_TEMP/sql-source" fetch --depth 1 https://github.com/DeusData/codebase-memory-mcp.git d5e39e5a4838bbc6988dae487dbdb75fa914b64f
+          export LD_PRELOAD="$RUNNER_TEMP/binary/sqlite.so"
+          /usr/bin/python3 -c 'import sqlite3; assert sqlite3.sqlite_version=="3.51.3", sqlite3.sqlite_version'
+          /usr/bin/python3 research/3131/sota_replay.py "$RUNNER_TEMP/sql-source" "$RUNNER_TEMP/snapshot" research/3131/dataset.json "$RUNNER_TEMP/results"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: sota-${{ matrix.corpus }}
+          path: ${{ runner.temp }}/results
+          if-no-files-found: warn
