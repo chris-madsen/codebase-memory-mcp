@@ -4154,7 +4154,7 @@ static const double BM25_LABEL_WEIGHT_SCOPED = 0.0;
  * Section and Module remain eligible for prose discovery (#518/#519). */
 #define BM25_EXACT_VARIABLE \
     "(n.label = 'Variable' AND n.name IN (SELECT value FROM json_each(?12)))"
-#define BM25_UNLABELLED_EXCLUSION \
+#define BM25_UNLABELLED_EXCLUSION                                                  \
     "(?7 IS NOT NULL OR n.label NOT IN ('File','Folder','Variable','Project') OR " \
     BM25_EXACT_VARIABLE ")"
 
@@ -4611,8 +4611,8 @@ static char *bm25_search(cbm_store_t *store, const char *project, const char *qu
     }
     char fts_tokens[BM25_QUERY_BUF];
     char identifiers[BM25_IDENTIFIERS_BUF];
-    int tok_count = bm25_build_match(query, fts_tokens, sizeof(fts_tokens), identifiers,
-                                     sizeof(identifiers));
+    int tok_count =
+        bm25_build_match(query, fts_tokens, sizeof(fts_tokens), identifiers, sizeof(identifiers));
     if (tok_count == 0) {
         return NULL;
     }
@@ -4647,8 +4647,7 @@ static char *bm25_search(cbm_store_t *store, const char *project, const char *qu
     const char *sql =
         "SELECT n.id, n.label, n.name, n.qualified_name, n.file_path, n.start_line, n.end_line, "
         "       (fts.base_rank "
-        "        - CASE WHEN n.name = ?8 OR (?7 IS NULL AND " BM25_EXACT_VARIABLE
-        ") THEN 30.0 "
+        "        - CASE WHEN n.name = ?8 OR (?7 IS NULL AND " BM25_EXACT_VARIABLE ") THEN 30.0 "
         "               WHEN lower(n.name) = lower(?8) THEN 20.0 ELSE 0.0 END "
         "        - CASE WHEN n.label IN ('Function','Method') THEN 10.0 "
         "               WHEN n.label = 'Route' THEN 8.0 "
