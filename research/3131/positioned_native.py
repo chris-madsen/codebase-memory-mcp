@@ -48,11 +48,22 @@ with tempfile.TemporaryDirectory(prefix="cbm-positioned-native-") as work:
             rows=[dict(zip(outline["cols"],r)) for r in outline["rows"]]
             named=[r for r in rows if r["label"]=="Variable" and r["name"]==MARKER]
             assert len(named)==1,named
-            names.add(named[0]["qn"])
+            qn=named[0]["qn"]
+            names.add(qn)
+            snippet=call(env,"get_code_snippet",{"project":project,"qualified_name":qn,"source_mode":"full","format":"json"})
+            assert snippet["label"]=="Variable" and snippet["qualified_name"]==qn and snippet["file_path"].endswith(file)
+            assert snippet["start_line"]==1 and snippet["end_line"]==1 and snippet["source"].strip()==(corpus/file).read_text().splitlines()[0]
         for q in queries:
             for limit,offset in ((6,0),(10,0),(3,3),(3,6)):
                 d=call(env,"search_graph",{"project":project,"format":"json","limit":limit,"offset":offset,**q})
-                native.append((q,limit,offset,d,result_rows(d,offset)))
+                # The original helper assumes an in-range offset. Test empty
+                # out-of-range pages without imposing that invalid assumption.
+                if offset>d["total"]:
+                    assert d["search_mode"]=="bm25" and d["rows"]==[] and d["returned"]==0 and not d["has_more"],d
+                    rows=[]
+                else:
+                    rows=result_rows(d,offset)
+                native.append((q,limit,offset,d,rows))
         for q,limit,offset,d,rows in native:
             if q==queries[2] and offset==0:
                 assert names <= {r["qn"] for r in rows}
