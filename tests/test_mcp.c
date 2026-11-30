@@ -4954,6 +4954,174 @@ TEST(tool_search_graph_bm25_exact_variable_saturated_window) {
     PASS();
 }
 
+/* A multi-token query must not lose all callable definitions to a crowd of
+ * exact variable names. A named variable may be eligible without winning
+ * the whole first page by virtue of the name boost alone. */
+TEST(tool_search_graph_bm25_broad_variable_does_not_hide_callables) {
+    cbm_mcp_server_t *srv = cbm_mcp_server_new(NULL);
+    ASSERT_NOT_NULL(srv);
+    cbm_store_t *store = cbm_mcp_server_store(srv);
+    ASSERT_NOT_NULL(store);
+    cbm_mcp_server_set_project(srv, "bm25-noise");
+    bm25_unranked_labels_fixture(store, "bm25-noise");
+
+    static const char *names[] = {"parse", "schema", "validate"};
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        char qn[96];
+        snprintf(qn, sizeof(qn), "bm25-noise.core.%s", names[i]);
+        cbm_node_t node = {.project = "bm25-noise",
+                           .label = "Function",
+                           .name = names[i],
+                           .qualified_name = qn,
+                           .file_path = "core/validation.py",
+                           .start_line = (int)i + 1,
+                           .end_line = (int)i + 1};
+        ASSERT_GT(cbm_store_upsert_node(store, &node), 0);
+    }
+    for (int i = 0; i < 12; i++) {
+        char qn[96];
+        snprintf(qn, sizeof(qn), "bm25-noise.examples.example_%02d.schema", i);
+        cbm_node_t node = {.project = "bm25-noise",
+                           .label = "Variable",
+                           .name = "schema",
+                           .qualified_name = qn,
+                           .file_path = "examples/example.py",
+                           .start_line = i + 1,
+                           .end_line = i + 1};
+        ASSERT_GT(cbm_store_upsert_node(store, &node), 0);
+    }
+    ASSERT_EQ(cbm_store_exec(store, "INSERT INTO nodes_fts(nodes_fts) VALUES('delete-all');"),
+              CBM_STORE_OK);
+    ASSERT_EQ(cbm_store_exec(store, "INSERT INTO nodes_fts(rowid, name, qualified_name, label, "
+                                    "file_path) SELECT id, cbm_camel_split(name), qualified_name, "
+                                    "label, file_path FROM nodes;"),
+              CBM_STORE_OK);
+
+    char *inner = bm25_noise_search(srv, "parse schema validate", NULL);
+    ASSERT_NOT_NULL(inner);
+    ASSERT_NOT_NULL(strstr(inner, "\"search_mode\":\"bm25\""));
+    bool found_parse = strstr(inner, "\"bm25-noise.core.parse\",\"Function\"") != NULL;
+    bool found_schema = strstr(inner, "\"bm25-noise.core.schema\",\"Function\"") != NULL;
+    bool found_validate = strstr(inner, "\"bm25-noise.core.validate\",\"Function\"") != NULL;
+    free(inner);
+    cbm_mcp_server_free(srv);
+    if (!found_parse || !found_schema || !found_validate) {
+        FAIL("broad variable crowd displaced callable definitions");
+    }
+    PASS();
+}
+
+/* Ordinary words may name a crowd of variables without identifying any of
+ * them. Eligibility is not an entitlement to the exact-name ranking tier. */
+TEST(tool_search_graph_bm25_plain_word_crowd_does_not_hide_callable) {
+    cbm_mcp_server_t *srv = cbm_mcp_server_new(NULL);
+    ASSERT_NOT_NULL(srv);
+    cbm_store_t *store = cbm_mcp_server_store(srv);
+    ASSERT_NOT_NULL(store);
+    cbm_mcp_server_set_project(srv, "bm25-noise");
+    bm25_unranked_labels_fixture(store, "bm25-noise");
+
+    cbm_node_t callable = {.project = "bm25-noise",
+                           .label = "Function",
+                           .name = "parse",
+                           .qualified_name = "bm25-noise.core.parse",
+                           .file_path = "core/validation.py",
+                           .start_line = 1,
+                           .end_line = 1};
+    ASSERT_GT(cbm_store_upsert_node(store, &callable), 0);
+    for (int i = 0; i < 12; i++) {
+        char qn[96];
+        snprintf(qn, sizeof(qn), "bm25-noise.examples.example_%02d.validation", i);
+        cbm_node_t node = {.project = "bm25-noise",
+                           .label = "Variable",
+                           .name = "validation",
+                           .qualified_name = qn,
+                           .file_path = "examples/validation.py",
+                           .start_line = i + 1,
+                           .end_line = i + 1};
+        ASSERT_GT(cbm_store_upsert_node(store, &node), 0);
+    }
+    ASSERT_EQ(cbm_store_exec(store, "INSERT INTO nodes_fts(nodes_fts) VALUES('delete-all');"),
+              CBM_STORE_OK);
+    ASSERT_EQ(cbm_store_exec(store, "INSERT INTO nodes_fts(rowid, name, qualified_name, label, "
+                                    "file_path) SELECT id, cbm_camel_split(name), qualified_name, "
+                                    "label, file_path FROM nodes;"),
+              CBM_STORE_OK);
+
+    char *inner = bm25_noise_search(srv, "parse validation", NULL);
+    ASSERT_NOT_NULL(inner);
+    ASSERT_NOT_NULL(strstr(inner, "\"search_mode\":\"bm25\""));
+    bool found = strstr(inner, "\"bm25-noise.core.parse\",\"Function\"") != NULL;
+    free(inner);
+    cbm_mcp_server_free(srv);
+    if (!found) {
+        FAIL("ordinary variable word displaced the callable definition");
+    }
+    PASS();
+}
+
+/* A literal source anchor distinguishes a plain exact variable name from
+ * same-name functions, without requiring the caller to know the node label. */
+TEST(tool_search_graph_bm25_explicit_file_variable) {
+    cbm_mcp_server_t *srv = cbm_mcp_server_new(NULL);
+    ASSERT_NOT_NULL(srv);
+    cbm_store_t *store = cbm_mcp_server_store(srv);
+    ASSERT_NOT_NULL(store);
+    cbm_mcp_server_set_project(srv, "bm25-noise");
+    bm25_unranked_labels_fixture(store, "bm25-noise");
+
+    cbm_node_t target = {.project = "bm25-noise",
+                         .label = "Variable",
+                         .name = "empty",
+                         .qualified_name = "bm25-noise.utils.functional.empty",
+                         .file_path = "utils/functional.py",
+                         .start_line = 1,
+                         .end_line = 1};
+    ASSERT_GT(cbm_store_upsert_node(store, &target), 0);
+    for (int i = 0; i < 20; i++) {
+        char qn[96];
+        snprintf(qn, sizeof(qn), "bm25-noise.other.module_%02d.empty", i);
+        cbm_node_t node = {.project = "bm25-noise",
+                           .label = "Function",
+                           .name = "empty",
+                           .qualified_name = qn,
+                           .file_path = "other/module.py",
+                           .start_line = i + 1,
+                           .end_line = i + 1};
+        ASSERT_GT(cbm_store_upsert_node(store, &node), 0);
+    }
+    for (int i = 0; i < 12; i++) {
+        char qn[96];
+        snprintf(qn, sizeof(qn), "bm25-noise.examples.module_%02d.empty", i);
+        cbm_node_t node = {.project = "bm25-noise",
+                           .label = "Variable",
+                           .name = "empty",
+                           .qualified_name = qn,
+                           .file_path = "examples/module.py",
+                           .start_line = i + 1,
+                           .end_line = i + 1};
+        ASSERT_GT(cbm_store_upsert_node(store, &node), 0);
+    }
+    ASSERT_EQ(cbm_store_exec(store, "INSERT INTO nodes_fts(nodes_fts) VALUES('delete-all');"),
+              CBM_STORE_OK);
+    ASSERT_EQ(cbm_store_exec(store, "INSERT INTO nodes_fts(rowid, name, qualified_name, label, "
+                                    "file_path) SELECT id, cbm_camel_split(name), qualified_name, "
+                                    "label, file_path FROM nodes;"),
+              CBM_STORE_OK);
+
+    static const char *const queries[] = {"Find empty in functional.py",
+                                         "Find empty in utils/functional.py."};
+    for (size_t i = 0; i < sizeof(queries) / sizeof(queries[0]); i++) {
+        char *inner = bm25_noise_search(srv, queries[i], NULL);
+        ASSERT_NOT_NULL(inner);
+        ASSERT_NOT_NULL(strstr(inner, "\"search_mode\":\"bm25\""));
+        ASSERT_NOT_NULL(strstr(inner, "\"bm25-noise.utils.functional.empty\",\"Variable\""));
+        free(inner);
+    }
+    cbm_mcp_server_free(srv);
+    PASS();
+}
+
 /* Labels are case-sensitive. A BM25 query whose label no node carries as
  * spelled answers 0 rows like the structural path does, but never silently:
  * the hint names the stored spelling, or get_graph_schema when the label is
@@ -29000,6 +29168,9 @@ SUITE(mcp) {
     RUN_TEST(tool_search_graph_bm25_serves_unranked_labels_when_named);
     RUN_TEST(tool_search_graph_bm25_unlabelled_exact_variable);
     RUN_TEST(tool_search_graph_bm25_exact_variable_saturated_window);
+    RUN_TEST(tool_search_graph_bm25_broad_variable_does_not_hide_callables);
+    RUN_TEST(tool_search_graph_bm25_plain_word_crowd_does_not_hide_callable);
+    RUN_TEST(tool_search_graph_bm25_explicit_file_variable);
     RUN_TEST(tool_search_graph_bm25_zero_hint_names_the_label);
     RUN_TEST(tool_search_graph_bm25_post_window_filters_rank_every_candidate);
     RUN_TEST(tool_search_graph_bm25_empty_window_ranks_every_candidate);
