@@ -4154,9 +4154,9 @@ static const double BM25_LABEL_WEIGHT_SCOPED = 0.0;
  * Section and Module remain eligible for prose discovery (#518/#519). */
 #define BM25_EXACT_VARIABLE \
     "(n.label = 'Variable' AND n.name IN (SELECT value FROM json_each(?12)))"
-#define BM25_UNLABELLED_EXCLUSION                                                  \
-    "(?7 IS NOT NULL OR n.label NOT IN ('File','Folder','Variable','Project') OR " \
-    BM25_EXACT_VARIABLE ")"
+#define BM25_UNLABELLED_EXCLUSION                                               \
+    "(?7 IS NOT NULL OR n.label NOT IN ('File','Folder','Variable','Project') " \
+    "OR " BM25_EXACT_VARIABLE ")"
 
 /* Module-local SQLITE_TRANSIENT wrapper to dodge performance-no-int-to-ptr.
  * See the matching helper in src/store/store.c for the same pattern. */
