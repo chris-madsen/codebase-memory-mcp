@@ -4366,6 +4366,14 @@ static int run_closure_delta(cbm_pipeline_t *p, const char *db_path, const char 
         goto out;
     }
 
+    /* Contentless FTS5 retains deleted rowids in BM25 corpus statistics.
+     * Rebuild the native FTS view only on the unpublished, complete stage. */
+    int fts_rc = cbm_store_fts_rebuild(staging, NULL, 0);
+    if (fts_rc != CBM_STORE_OK && fts_rc != CBM_STORE_NOT_FOUND) {
+        cbm_log_error("delta.err", "phase", "fts_rebuild");
+        goto out;
+    }
+
     /* Importance, in SQL, over the now-complete staging graph. This is the
      * FIRST point on this route where the whole project is queryable: the
      * patch has just inserted the repaired files' nodes AND re-linked the
