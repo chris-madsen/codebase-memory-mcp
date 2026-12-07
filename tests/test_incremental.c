@@ -15,6 +15,7 @@
 #include "test_helpers.h"
 #include <mcp/mcp.h>
 #include <store/store.h>
+#include "sqlite3.h"
 #include <pipeline/pipeline.h>
 #include <pipeline/pipeline_internal.h>
 #include <foundation/log.h>
