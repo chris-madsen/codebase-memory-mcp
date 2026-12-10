@@ -2955,7 +2955,12 @@ static bool emit_service_edge(cbm_gbuf_t *gbuf, const cbm_gbuf_node_t *source,
      * fetch wrapper). On a classified HTTP call it only minted a method-less
      * __route__ANY__ twin of the typed edge, which cross-repo matching then
      * bound to server handlers of any method. */
-    if (!http_edge_emitted) {
+    /* A resolved local fetch() shadows the global network API; a path-like
+     * argument to that function is not HTTP evidence. */
+    bool local_fetch = cbm_service_pattern_is_global_fetch(call->callee_name) && target &&
+                       res->qualified_name &&
+                       strcmp(target->qualified_name, res->qualified_name) == 0;
+    if (!http_edge_emitted && !local_fetch) {
         cbm_pipeline_detect_url_in_args(gbuf, source, call, svc, lang);
     }
     return calls_emitted;

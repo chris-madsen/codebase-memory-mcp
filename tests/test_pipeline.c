@@ -21177,23 +21177,43 @@ TEST(pipeline_local_fetch_shadow_not_classified_as_http) {
                     "export function useLocalFetch(): string {\n"
                     "  return fetch('/api/data');\n"
                     "}\n");
+    for (int i = 0; i < 52; i++) {
+        char name[64], body[128];
+        snprintf(name, sizeof(name), "src/filler%d.ts", i);
+        snprintf(body, sizeof(body), "export function filler%d() { return %d; }\n", i, i);
+        write_temp_file(tmp, name, body);
+    }
 
-    char db_path[512];
-    snprintf(db_path, sizeof(db_path), "%s/fetch_shadow.db", tmp);
-    cbm_pipeline_t *p = cbm_pipeline_new(tmp, db_path, CBM_MODE_FULL);
-    ASSERT_NOT_NULL(p);
-    ASSERT_EQ(cbm_pipeline_run(p), 0);
-    const char *project = cbm_pipeline_project_name(p);
-
-    cbm_store_t *s = cbm_store_open_path(db_path);
-    ASSERT_NOT_NULL(s);
-
-    ASSERT_EQ(cbm_store_count_edges_by_type(s, project, "HTTP_CALLS"), 0);
-    ASSERT_TRUE(cross_file_call_exists(s, project, "useLocalFetch", "fetch"));
-
-    cbm_store_close(s);
-    cbm_pipeline_free(p);
+    char *old_workers = getenv("CBM_WORKERS");
+    char *saved = old_workers ? strdup(old_workers) : NULL;
+    const char *workers[] = {"1", "4"};
+    int http_edges[2], local_calls[2];
+    for (int i = 0; i < 2; i++) {
+        cbm_setenv("CBM_WORKERS", workers[i], 1);
+        char db_path[512];
+        snprintf(db_path, sizeof(db_path), "%s/fetch_shadow_%s.db", tmp, workers[i]);
+        cbm_pipeline_t *p = cbm_pipeline_new(tmp, db_path, CBM_MODE_FULL);
+        ASSERT_NOT_NULL(p);
+        ASSERT_EQ(cbm_pipeline_run(p), 0);
+        const char *project = cbm_pipeline_project_name(p);
+        cbm_store_t *s = cbm_store_open_path(db_path);
+        ASSERT_NOT_NULL(s);
+        http_edges[i] = cbm_store_count_edges_by_type(s, project, "HTTP_CALLS");
+        local_calls[i] = cross_file_call_exists(s, project, "useLocalFetch", "fetch");
+        cbm_store_close(s);
+        cbm_pipeline_free(p);
+    }
+    if (saved) {
+        cbm_setenv("CBM_WORKERS", saved, 1);
+        free(saved);
+    } else {
+        cbm_unsetenv("CBM_WORKERS");
+    }
     th_rmtree(tmp);
+    ASSERT_EQ(http_edges[0], 0);
+    ASSERT_EQ(http_edges[1], 0);
+    ASSERT_TRUE(local_calls[0]);
+    ASSERT_TRUE(local_calls[1]);
     PASS();
 }
 

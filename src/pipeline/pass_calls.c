@@ -876,7 +876,12 @@ static bool emit_classified_edge(cbm_pipeline_ctx_t *ctx, const CBMCall *call,
     const char *arg = call->first_string_arg;
     bool explicit_http = svc == CBM_SVC_HTTP && arg && arg[0] &&
                          (arg[0] == '/' || strstr(arg, "://") != NULL);
-    if (!explicit_http) {
+    /* A project-defined fetch() is not the global browser API: its URL-like
+     * argument cannot prove a network call. Keep the normal CALLS edge. */
+    bool local_fetch = cbm_service_pattern_is_global_fetch(call->callee_name) && target &&
+                       res->qualified_name &&
+                       strcmp(target->qualified_name, res->qualified_name) == 0;
+    if (!explicit_http && !local_fetch) {
         cbm_pipeline_detect_url_in_args(ctx->gbuf, source, call, svc, lang);
     }
     if (svc == CBM_SVC_HTTP || svc == CBM_SVC_ASYNC) {
