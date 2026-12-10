@@ -7552,6 +7552,50 @@ TEST(tool_check_index_coverage_finds_path_beyond_status_cap) {
     PASS();
 }
 
+TEST(tool_check_index_coverage_exact_symbol_scope) {
+    cbm_mcp_server_t *srv = cbm_mcp_server_new(NULL);
+    ASSERT_NOT_NULL(srv);
+    cbm_store_t *store = cbm_mcp_server_store(srv);
+    const char *project = "symbol-coverage";
+    ASSERT_EQ(cbm_store_upsert_project(store, project, "/tmp/symbol-coverage"), CBM_STORE_OK);
+    cbm_mcp_server_set_project(srv, project);
+    cbm_node_t node = {.project = project, .label = "Function", .name = "run",
+                       .qualified_name = "symbol-coverage.run", .file_path = "service.ts"};
+    ASSERT_GT(cbm_store_upsert_node(store, &node), 0);
+    cbm_coverage_row_t row = {.rel_path = "service.ts", .kind = "unresolved_calls",
+        .detail = "[{\"caller\":\"symbol-coverage.run\",\"leaf\":\"callback\",\"line\":7},"
+                  "{\"caller\":\"symbol-coverage.other\",\"leaf\":\"map\"},"
+                  "{\"caller\":\"symbol-coverage.caller\",\"leaf\":\"invoke\","
+                  "\"candidate\":\"symbol-coverage.run\"},{\"truncated\":true}]"};
+    ASSERT_EQ(cbm_store_coverage_replace(store, project, &row, 1), CBM_STORE_OK);
+    char *result = cbm_mcp_handle_tool(srv, "check_index_coverage",
+        "{\"project\":\"symbol-coverage\",\"paths\":[\"service.ts\"],"
+        "\"symbols\":[\"symbol-coverage.run\"],\"format\":\"json\"}");
+    ASSERT_NOT_NULL(result);
+    char *inner = extract_text_content(result);
+    ASSERT_NOT_NULL(inner);
+    ASSERT_NOT_NULL(strstr(inner, "\"matched_sites\":2"));
+    ASSERT_NOT_NULL(strstr(inner, "\"outside_symbol_scope\":1"));
+    ASSERT_NOT_NULL(strstr(inner, "\"sites_complete\":false"));
+    ASSERT_NOT_NULL(strstr(inner, "\"line\":7"));
+    ASSERT_NOT_NULL(strstr(inner, "\"truncated\":true"));
+    ASSERT_NULL(strstr(inner, "\"leaf\":\"map\""));
+    ASSERT_NULL(strstr(inner, "\"detail\":"));
+    free(inner);
+    free(result);
+    result = cbm_mcp_handle_tool(srv, "check_index_coverage",
+        "{\"project\":\"symbol-coverage\",\"paths\":[\"service.ts\"],"
+        "\"diagnostics\":\"full\",\"format\":\"json\"}");
+    ASSERT_NOT_NULL(result);
+    inner = extract_text_content(result);
+    ASSERT_NOT_NULL(inner);
+    ASSERT_NOT_NULL(strstr(inner, "map"));
+    free(inner);
+    free(result);
+    cbm_mcp_server_free(srv);
+    PASS();
+}
+
 TEST(tool_check_index_coverage_pages_exact_paths_and_restores_raw_diagnostics) {
     cbm_mcp_server_t *srv = cbm_mcp_server_new(NULL);
     ASSERT_NOT_NULL(srv);
@@ -29195,6 +29239,7 @@ SUITE(mcp) {
     RUN_TEST(tool_check_index_coverage_finds_path_beyond_status_cap);
     RUN_TEST(tool_check_index_coverage_reports_truncation_marker_issue963);
     RUN_TEST(tool_check_index_coverage_reports_paths_scopes_and_ranges);
+    RUN_TEST(tool_check_index_coverage_exact_symbol_scope);
     RUN_TEST(tool_check_index_coverage_pages_exact_paths_and_restores_raw_diagnostics);
     RUN_TEST(tool_check_index_coverage_preserves_multiple_scope_labels);
     RUN_TEST(tool_check_index_coverage_accepts_truncated_ignored_catalog_for_fresh_path_issue1613);
