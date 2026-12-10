@@ -27,6 +27,9 @@ typedef struct {
     int source_len;
     const CBMTypeRegistry *registry;
     CBMScope *current_scope;
+    CBMScope *callable_writes; // conservative per-file mutable binding evidence
+    CBMScope *module_callable_decls; // unique actual module function declarations
+    const char *file_module_qn; // unqualified file module, even inside a namespace
 
     // Import map: local_name -> module QN (resolved or opaque).
     // Parallel arrays of length import_count.

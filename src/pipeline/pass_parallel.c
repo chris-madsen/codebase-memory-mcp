@@ -3289,12 +3289,18 @@ static int lsp_idx_site_row_cmp(const void *lhs, const void *rhs) {
 
 /* Every row that can rank at an exact occurrence, sorted so that the rows of
  * one occurrence are neighbours in array order. */
+static bool lsp_local_callable_unresolved(const CBMResolvedCall *rc) {
+    return rc->kind == CBM_RESOLVED_INVOCATION && rc->strategy && rc->reason &&
+           strcmp(rc->strategy, "lsp_unresolved") == 0 &&
+           strcmp(rc->reason, "local_callable_unresolved") == 0;
+}
+
 static void lsp_idx_build_site_rows(cbm_pipeline_lsp_index_t *idx,
                                     const CBMResolvedCallArray *arr) {
     int count = 0;
     for (int i = 0; i < arr->count; i++) {
         const CBMResolvedCall *rc = &arr->items[i];
-        if (cbm_pipeline_invocation_row(rc) &&
+        if ((cbm_pipeline_invocation_row(rc) || lsp_local_callable_unresolved(rc)) &&
             cbm_pipeline_source_site_present(rc->site_start_byte, rc->site_end_byte)) {
             count++;
         }
@@ -3311,7 +3317,7 @@ static void lsp_idx_build_site_rows(cbm_pipeline_lsp_index_t *idx,
     int filled = 0;
     for (int i = 0; i < arr->count; i++) {
         const CBMResolvedCall *rc = &arr->items[i];
-        if (cbm_pipeline_invocation_row(rc) &&
+        if ((cbm_pipeline_invocation_row(rc) || lsp_local_callable_unresolved(rc)) &&
             cbm_pipeline_source_site_present(rc->site_start_byte, rc->site_end_byte)) {
             rows[filled].start = rc->site_start_byte;
             rows[filled].end = rc->site_end_byte;
@@ -3351,6 +3357,27 @@ static int lsp_idx_site_range(const cbm_pipeline_lsp_index_t *idx, const CBMCall
     return count;
 }
 
+/* A lexical invocation with no proven target must not fall through to a
+ * same-named unrelated global symbol. The source span joins both resolver passes. */
+bool cbm_pipeline_lsp_local_callable_unresolved(const cbm_pipeline_lsp_index_t *idx,
+                                                 const CBMResolvedCallArray *arr,
+                                                 const CBMCall *call) {
+    if (!arr || !call || !call->callee_name ||
+        !cbm_pipeline_source_site_present(call->site_start_byte, call->site_end_byte))
+        return false;
+    bool indexed = idx && idx->site_complete;
+    int first = 0;
+    int count = indexed ? lsp_idx_site_range(idx, call, &first) : arr->count;
+    for (int i = first; i < first + count; i++) {
+        const CBMResolvedCall *rc = &arr->items[indexed ? idx->site_rows[i].row : i];
+        if (lsp_local_callable_unresolved(rc) && rc->callee_qn &&
+            cbm_pipeline_invocation_site_rank(rc, call) == 2 &&
+            cbm_pipeline_invocation_leaf_matches(rc, call, 2))
+            return true;
+    }
+    return false;
+}
+
 /* The matcher's choice among the rows at the call's own occurrence, by the
  * matcher's own row tests: its first phase (the call's own caller), or with
  * `tail_phase` the exact rows of its tail phase. `*any` says whether a row
@@ -3369,6 +3396,8 @@ static const CBMResolvedCall *lsp_idx_site_choice(const cbm_pipeline_lsp_index_t
     bool ambiguous = false;
     for (int i = first; i < first + count; i++) {
         const CBMResolvedCall *rc = &arr->items[idx->site_rows[i].row];
+        if (!cbm_pipeline_invocation_row(rc))
+            continue;
         int site_rank = cbm_pipeline_invocation_site_rank(rc, call);
         if (site_rank != 2) {
             continue;
@@ -3886,6 +3915,9 @@ static void resolve_file_calls(resolve_ctx_t *rc, resolve_worker_state_t *ws, CB
             &lsp_index, &result->resolved_calls, call, allow_tail, rc->main_gbuf, rc->project_name);
         atomic_fetch_add_explicit(&rc->time_ns_rc_lsp_lookup, extract_now_ns() - _rc_t0,
                                   memory_order_relaxed);
+        if (!lsp && cbm_pipeline_lsp_local_callable_unresolved(
+                        &lsp_index, &result->resolved_calls, call))
+            continue;
         _rc_t0 = extract_now_ns();
         const cbm_gbuf_node_t *lsp_target = NULL;
         /* Mirrors pass_calls.c: a Java call on a JDK/library type is never

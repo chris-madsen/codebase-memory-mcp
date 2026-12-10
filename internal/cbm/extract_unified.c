@@ -1419,6 +1419,10 @@ static const char *compute_func_qn(CBMExtractCtx *ctx, TSNode node, const CBMLan
         }
     }
 
+    const char *local_qn =
+        cbm_js_ts_local_callable_qn(ctx->arena, node, ctx->language, ctx->module_qn, name);
+    if (local_qn)
+        return local_qn;
     const char *outer_qn =
         ctx->language == CBM_LANG_PYTHON ? py_nearest_scope_qn(state) : state->enclosing_class_qn;
     if (outer_qn) {

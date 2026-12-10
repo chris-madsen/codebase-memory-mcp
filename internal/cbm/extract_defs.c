@@ -720,11 +720,14 @@ static TSNode find_cpp_template_inner_node(TSNode node, CBMLanguage lang) {
     return null_node;
 }
 
-// Try arrow_function name via parent variable_declarator (top-level resolution)
+// Try JS/TS bound callable name via parent variable_declarator (top-level resolution)
 // or object-literal property (`pair` key) — the latter covers factory functions
 // that return an object of arrow methods (the Zustand actions-slice pattern, #341).
-static TSNode resolve_toplevel_arrow_name(TSNode node, const char *kind) {
-    if (strcmp(kind, "arrow_function") != 0) {
+static TSNode resolve_toplevel_arrow_name(TSNode node, const char *kind, CBMLanguage lang) {
+    bool js_ts = lang == CBM_LANG_JAVASCRIPT || lang == CBM_LANG_TYPESCRIPT ||
+                 lang == CBM_LANG_TSX;
+    if (strcmp(kind, "arrow_function") != 0 &&
+        !(js_ts && strcmp(kind, "function_expression") == 0)) {
         TSNode null_node = {0};
         return null_node;
     }
@@ -749,6 +752,46 @@ static TSNode resolve_toplevel_arrow_name(TSNode node, const char *kind) {
     }
     TSNode null_node = {0};
     return null_node;
+}
+
+/* Local callables are not externally addressable module symbols. Use the
+ * definition occurrence to distinguish identical names in different lexical
+ * scopes; the source byte is deterministic for the indexed file generation.
+ * Leave object-property methods and class fields on their established QNs. */
+const char *cbm_js_ts_local_callable_qn(CBMArena *a, TSNode node, CBMLanguage lang,
+                                        const char *module_qn, const char *name) {
+    if ((lang != CBM_LANG_JAVASCRIPT && lang != CBM_LANG_TYPESCRIPT &&
+         lang != CBM_LANG_TSX) || !module_qn || !name || !name[0])
+        return NULL;
+    const char *kind = ts_node_type(node);
+    TSNode parent = ts_node_parent(node);
+    if (strcmp(kind, "arrow_function") == 0 || strcmp(kind, "function_expression") == 0) {
+        if (ts_node_is_null(parent) ||
+            strcmp(ts_node_type(parent), "variable_declarator") != 0)
+            return NULL;
+    } else if (strcmp(kind, "function_declaration") != 0 &&
+               strcmp(kind, "generator_function_declaration") != 0) {
+        return NULL;
+    }
+    for (TSNode up = parent; !ts_node_is_null(up); up = ts_node_parent(up)) {
+        const char *k = ts_node_type(up);
+        if (strcmp(k, "function_declaration") == 0 ||
+            strcmp(k, "generator_function_declaration") == 0 ||
+            strcmp(k, "function_expression") == 0 || strcmp(k, "generator_function") == 0 ||
+            strcmp(k, "arrow_function") == 0 || strcmp(k, "method_definition") == 0) {
+            return cbm_arena_sprintf(a, "%s.#local%u.%s", module_qn,
+                                     ts_node_start_byte(node), name);
+        }
+        if (strcmp(k, "statement_block") == 0) {
+            TSNode owner = ts_node_parent(up);
+            if (!ts_node_is_null(owner) && strcmp(ts_node_type(owner), "internal_module") != 0)
+                return cbm_arena_sprintf(a, "%s.#local%u.%s", module_qn,
+                                         ts_node_start_byte(node), name);
+        }
+        if (strcmp(k, "program") == 0 || strcmp(k, "internal_module") == 0)
+            break;
+    }
+    return NULL;
 }
 
 // Try C/C++/CUDA/GLSL function_definition declarator name or template unwrap.
@@ -1294,7 +1337,7 @@ TSNode cbm_resolve_func_name(TSNode node, CBMLanguage lang) {
         }
 
         {
-            TSNode r = resolve_toplevel_arrow_name(node, kind);
+            TSNode r = resolve_toplevel_arrow_name(node, kind, lang);
             if (!ts_node_is_null(r)) {
                 return r;
             }
@@ -8696,6 +8739,10 @@ static void extract_func_def(CBMExtractCtx *ctx, TSNode node, const CBMLangSpec 
          ctx->language == CBM_LANG_PYTHON)) {
         def.qualified_name = cbm_arena_sprintf(a, "%s.%s", ctx->enclosing_class_qn, qn_name);
     }
+    const char *local_qn =
+        cbm_js_ts_local_callable_qn(a, node, ctx->language, ctx->module_qn, name);
+    if (local_qn)
+        def.qualified_name = local_qn;
     def.label = "Function";
     def.file_path = ctx->rel_path;
     def.start_line =

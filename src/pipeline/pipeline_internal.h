@@ -1906,10 +1906,10 @@ int cbm_pipeline_build_fresh_semantic_manifest(cbm_pipeline_t *p, const char *pr
  *      import_scope (site_bind.c). An index built before holds the name
  *      chain's edges for those calls and usages of locals as references, so
  *      it rebuilds once on upgrade.
- *  25: rebuild the staged FTS corpus after delta purges; an older no-op
- *      generation may retain deleted rowids that distort BM25 scores.
+ *  25: repair FTS5 corpus statistics after closure-delta purges.
+ *  26: distinguish local JS/TS callable definitions and unresolved aliases.
  * The unresolved-call coverage threshold remains independent. */
-enum { CBM_SEMANTIC_INDEX_VERSION = 25 };
+enum { CBM_SEMANTIC_INDEX_VERSION = 26 };
 
 typedef struct {
     cbm_gbuf_t *gbuf;
@@ -2215,6 +2215,9 @@ bool cbm_pipeline_lsp_index_php_receiver_unindexed(const cbm_pipeline_lsp_index_
                                                    const CBMResolvedCallArray *arr,
                                                    const CBMCall *call,
                                                    const cbm_registry_t *registry);
+bool cbm_pipeline_lsp_local_callable_unresolved(const cbm_pipeline_lsp_index_t *idx,
+                                                 const CBMResolvedCallArray *arr,
+                                                 const CBMCall *call);
 void cbm_pipeline_lsp_index_free(cbm_pipeline_lsp_index_t *idx);
 
 #if defined(CBM_COVERAGE_MARKER_TEST_API) && CBM_COVERAGE_MARKER_TEST_API

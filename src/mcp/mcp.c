@@ -10871,6 +10871,7 @@ static void trace_coverage_match_site(trace_coverage_match_t *match, const char 
                                       yyjson_val *site) {
     const char *caller = yyjson_get_str(yyjson_obj_get(site, "caller"));
     const char *leaf = yyjson_get_str(yyjson_obj_get(site, "leaf"));
+    const char *reason = yyjson_get_str(yyjson_obj_get(site, "reason"));
     const cbm_node_t *caller_node =
         match->callers && caller ? cbm_ht_get(match->callers, caller) : NULL;
     int line = yyjson_get_int(yyjson_obj_get(site, "line"));
@@ -10879,7 +10880,8 @@ static void trace_coverage_match_site(trace_coverage_match_t *match, const char 
      * factory merely because its range overlaps. */
     if (caller_node && caller_node->file_path && strcmp(caller_node->file_path, rel_path) == 0 &&
         (line <= 0 || (line >= caller_node->start_line && line <= caller_node->end_line)) &&
-        trace_coverage_may_target_project(match, leaf)) {
+        ((reason && strcmp(reason, "local_callable_unresolved") == 0) ||
+         trace_coverage_may_target_project(match, leaf))) {
         match->unresolved_out = true;
     }
 }
