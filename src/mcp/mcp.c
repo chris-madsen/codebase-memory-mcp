@@ -804,9 +804,7 @@ static const tool_def_t TOOLS[] = {
      "\"project\"]}"},
 
     {"check_index_coverage",
-     "Best-effort path/scope coverage and freshness; needs paths/scopes. For traced symbols pass "
-     "symbols (exact QNs) to get all recorded relevant unresolved sites, not unrelated file "
-     "diagnostics. Omit symbols for complete file diagnostics. Clean is not proof of completeness.",
+     "Best-effort path/scope coverage and freshness; clean is not proof of completeness.",
      "{\"type\":\"object\",\"properties\":{"
      "\"project\":{\"type\":\"string\"},"
      "\"paths\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"maxItems\":128},"
@@ -814,9 +812,7 @@ static const tool_def_t TOOLS[] = {
      "\"path_offset\":{\"type\":\"integer\",\"default\":0,\"minimum\":0},"
      "\"scopes\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"maxItems\":32},"
      "\"symbols\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"minItems\":1,"
-     "\"maxItems\":5000,\"description\":\"Exact qualified names from graph/trace. Match caller or "
-     "candidate within paths/scopes; retains every matched site and file-level status/ranges. "
-     "Omit for all file diagnostics.\"},"
+     "\"maxItems\":5000,\"description\":\"Exact caller/candidate QNs; omit for full-file diagnostics.\"},"
      "\"scope_limit\":{\"type\":\"integer\",\"default\":20,\"minimum\":1,\"maximum\":1000},"
      "\"scope_offset\":{\"type\":\"integer\",\"default\":0,\"minimum\":0},"
      "\"diagnostics\":{\"type\":\"string\",\"enum\":[\"none\",\"full\"],\"default\":\"none\"},"

@@ -1741,7 +1741,7 @@ static const char released_skill_content_v0_6_0[] =
     "plus explicit unresolved limitations.\n"                                                      \
     "- **Every tier:** after candidate paths are known, call `check_index_coverage` once with "    \
     "every "                                                                                       \
-    "evidence path. For a symbol trace, pass its exact qualified names in symbols. For negative or exhaustive claims also include the relevant scopes. A clean "  \
+    "evidence path. For negative or exhaustive claims also include the relevant scopes. A clean "  \
     "result means no recorded gap, not proof of completeness. For partial, skipped, excluded, "    \
     "stale, pending, or unknown coverage, read/grep the reported ranges or scope before relying "  \
     "on "                                                                                          \
@@ -1887,7 +1887,7 @@ static const char released_skill_content_v0_12_1[] =
     "plus explicit unresolved limitations.\n"
     "- **Every tier:** after candidate paths are known, call `check_index_coverage` once with "
     "every "
-    "evidence path. For a symbol trace, pass its exact qualified names in symbols. For negative or exhaustive claims also include the relevant scopes. A clean "
+    "evidence path. For negative or exhaustive claims also include the relevant scopes. A clean "
     "result means no recorded gap, not proof of completeness. For partial, skipped, excluded, "
     "stale, pending, or unknown coverage, read/grep the reported ranges or scope before relying on "
     "the graph.\n"
@@ -2156,7 +2156,7 @@ static const char released_skill_content_v0_12_2_rc1[] =
     "plus explicit unresolved limitations.\n"
     "- **Every tier:** after candidate paths are known, call `check_index_coverage` once with "
     "every "
-    "evidence path. For a symbol trace, pass its exact qualified names in symbols. For negative or exhaustive claims also include the relevant scopes. A clean "
+    "evidence path. For negative or exhaustive claims also include the relevant scopes. A clean "
     "result means no recorded gap, not proof of completeness. For partial, skipped, excluded, "
     "stale, pending, or unknown coverage, read/grep the reported ranges or scope before relying on "
     "the graph.\n"

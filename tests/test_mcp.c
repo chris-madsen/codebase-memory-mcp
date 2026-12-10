@@ -7562,6 +7562,8 @@ TEST(tool_check_index_coverage_exact_symbol_scope) {
     cbm_node_t node = {.project = project, .label = "Function", .name = "run",
                        .qualified_name = "symbol-coverage.run", .file_path = "service.ts"};
     ASSERT_GT(cbm_store_upsert_node(store, &node), 0);
+    ASSERT_EQ(cbm_store_upsert_file_hash(store, project, "service.ts", "fixture", 1, 1),
+              CBM_STORE_OK);
     cbm_coverage_row_t row = {.rel_path = "service.ts", .kind = "unresolved_calls",
         .detail = "[{\"caller\":\"symbol-coverage.run\",\"leaf\":\"callback\",\"line\":7},"
                   "{\"caller\":\"symbol-coverage.other\",\"leaf\":\"map\"},"
