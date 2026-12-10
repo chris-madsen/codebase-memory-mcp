@@ -871,6 +871,14 @@ static bool emit_classified_edge(cbm_pipeline_ctx_t *ctx, const CBMCall *call,
         return handle_route_registration(ctx, call, source, module_qn, imp_keys, imp_vals,
                                          imp_count, route_mount, lang);
     }
+    /* Match the parallel emitter: only a typed HTTP edge suppresses the
+     * argument fallback. The shared helper also rejects asynchronous topics. */
+    const char *arg = call->first_string_arg;
+    bool explicit_http = svc == CBM_SVC_HTTP && arg && arg[0] &&
+                         (arg[0] == '/' || strstr(arg, "://") != NULL);
+    if (!explicit_http) {
+        cbm_pipeline_detect_url_in_args(ctx->gbuf, source, call, svc, lang);
+    }
     if (svc == CBM_SVC_HTTP || svc == CBM_SVC_ASYNC) {
         return emit_http_async_edge(ctx, call, source, target, res, svc, suppress_plain_calls);
     }

@@ -2630,11 +2630,11 @@ static bool pp_client_navigation_lang(CBMLanguage lang) {
 }
 
 /* Detect API paths in call arguments and create HTTP_CALLS edges. */
-static void detect_url_in_args(cbm_gbuf_t *gbuf, const cbm_gbuf_node_t *source, const CBMCall *call,
-                               cbm_svc_kind_t svc, bool js_family) {
+void cbm_pipeline_detect_url_in_args(cbm_gbuf_t *gbuf, const cbm_gbuf_node_t *source,
+                                     const CBMCall *call, cbm_svc_kind_t svc, CBMLanguage lang) {
     /* Only the generic argument heuristic is suppressed: explicit HTTP service
      * classification above this call still emits its edge. */
-    if (cbm_service_pattern_is_client_navigation(js_family, call->callee_name)) {
+    if (cbm_service_pattern_is_client_navigation(pp_client_navigation_lang(lang), call->callee_name)) {
         return;
     }
     /* A resolved alias may be ASYNC even when its source spelling is unknown.
@@ -2956,7 +2956,7 @@ static bool emit_service_edge(cbm_gbuf_t *gbuf, const cbm_gbuf_node_t *source,
      * __route__ANY__ twin of the typed edge, which cross-repo matching then
      * bound to server handlers of any method. */
     if (!http_edge_emitted) {
-        detect_url_in_args(gbuf, source, call, svc, pp_client_navigation_lang(lang));
+        cbm_pipeline_detect_url_in_args(gbuf, source, call, svc, lang);
     }
     return calls_emitted;
 }
