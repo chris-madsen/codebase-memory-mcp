@@ -3365,11 +3365,11 @@ bool cbm_pipeline_lsp_local_callable_unresolved(const cbm_pipeline_lsp_index_t *
     if (!arr || !call || !call->callee_name ||
         !cbm_pipeline_source_site_present(call->site_start_byte, call->site_end_byte))
         return false;
+    bool indexed = idx && idx->site_complete;
     int first = 0;
-    int count = idx->site_complete ? lsp_idx_site_range(idx, call, &first) : arr->count;
+    int count = indexed ? lsp_idx_site_range(idx, call, &first) : arr->count;
     for (int i = first; i < first + count; i++) {
-        const CBMResolvedCall *rc =
-            &arr->items[idx->site_complete ? idx->site_rows[i].row : i];
+        const CBMResolvedCall *rc = &arr->items[indexed ? idx->site_rows[i].row : i];
         if (lsp_local_callable_unresolved(rc) && rc->callee_qn &&
             cbm_pipeline_invocation_site_rank(rc, call) == 2 &&
             cbm_pipeline_invocation_leaf_matches(rc, call, 2))

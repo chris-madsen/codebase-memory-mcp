@@ -207,6 +207,11 @@ bool cbm_elixir_def_head_is(TSNode signature, TSNode node);
 // gap #3 (and #438 for the C-declarator case).
 TSNode cbm_resolve_func_name(TSNode node, CBMLanguage lang);
 
+/* Exact occurrence identity for lexical JS/TS callable definitions. Returns
+ * NULL for module-level and member definitions whose established QNs remain. */
+const char *cbm_js_ts_local_callable_qn(CBMArena *a, TSNode node, CBMLanguage lang,
+                                        const char *module_qn, const char *name);
+
 // C++/CUDA out-of-line method definition (`void Foo::bar() {...}`): return the
 // immediate enclosing class name ("Foo") from the qualified declarator, or NULL
 // for a plain free function. Defined in extract_defs.c. Shared so the unified

@@ -709,6 +709,96 @@ TEST(tslsp_local_callable_alias_and_unknown_callback) {
     PASS();
 }
 
+/* The raw CALLS carrier and semantic resolver must agree on the exact
+ * lexical definition occurrence, not merely on its leaf spelling. */
+static bool ts_has_exact_invocation(const CBMFileResult *r, const char *caller,
+                                     const char *callee) {
+    for (int i = 0; i < r->resolved_calls.count; i++) {
+        const CBMResolvedCall *rc = &r->resolved_calls.items[i];
+        if (rc->kind != CBM_RESOLVED_INVOCATION || rc->confidence <= 0 ||
+            !rc->caller_qn || !rc->callee_qn || strcmp(rc->caller_qn, caller) ||
+            strcmp(rc->callee_qn, callee))
+            continue;
+        for (int j = 0; j < r->calls.count; j++) {
+            const CBMCall *call = &r->calls.items[j];
+            if (call->enclosing_func_qn && !strcmp(call->enclosing_func_qn, caller) &&
+                call->site_start_byte == rc->site_start_byte &&
+                call->site_end_byte == rc->site_end_byte)
+                return true;
+        }
+    }
+    return false;
+}
+
+TEST(tslsp_callable_scope_occurrences_and_rebinding) {
+    const char *source =
+        "function alpha() { return 1; }\n"
+        "function beta() { return 2; }\n"
+        "function target() { return alpha(); }\n"
+        "function mutableTarget() { return alpha(); }\n"
+        "function hoisted() { const proc = target; function target() { return beta(); } return proc(); }\n"
+        "function tdz() { const proc = target; const target = beta; return proc(); }\n"
+        "function first() { const local = () => alpha(); return local(); }\n"
+        "function second() { const local = function() { return beta(); }; return local(); }\n"
+        "function assigned() { mutableTarget = beta; const proc = mutableTarget; return proc(); }\n"
+        "function stable() { const proc = alpha; return proc(); }\n"
+        "function parameter({target}) { return target(); }\n"
+        "function defaultParam(target = beta) { return target(); }\n"
+        "function block() { const proc = alpha; { const proc = beta; proc(); } return proc(); }\n"
+        "function top() { return alias(); }\n"
+        "const alias = alpha;\n";
+    for (int js = 0; js < 2; js++) {
+        CBMFileResult *r = js ? extract_js(source) : extract_ts(source);
+        ASSERT_NOT_NULL(r);
+        ASSERT_FALSE(r->has_error);
+        const char *locals[2] = {NULL, NULL}, *local_target = NULL;
+        int n = 0;
+        for (int i = 0; i < r->defs.count; i++) {
+            const CBMDefinition *d = &r->defs.items[i];
+            if (!d->name || !d->qualified_name)
+                continue;
+            if (!strcmp(d->name, "local") && !strcmp(d->label, "Function")) {
+                ASSERT_LT(n, 2);
+                locals[n++] = d->qualified_name;
+            }
+            if (!strcmp(d->name, "target") && strstr(d->qualified_name, "#local"))
+                local_target = d->qualified_name;
+        }
+        ASSERT_EQ(n, 2);
+        ASSERT_NOT_NULL(local_target);
+        ASSERT_TRUE(strcmp(locals[0], locals[1]) != 0);
+        ASSERT_TRUE(ts_has_exact_invocation(r, "test.main.first", locals[0]));
+        ASSERT_TRUE(ts_has_exact_invocation(r, "test.main.second", locals[1]));
+        ASSERT_TRUE(ts_has_exact_invocation(r, locals[0], "test.main.alpha"));
+        ASSERT_TRUE(ts_has_exact_invocation(r, locals[1], "test.main.beta"));
+        ASSERT_TRUE(ts_has_exact_invocation(r, "test.main.hoisted", local_target));
+        ASSERT_TRUE(ts_has_exact_invocation(r, local_target, "test.main.beta"));
+        ASSERT_TRUE(ts_has_exact_invocation(r, "test.main.stable", "test.main.alpha"));
+        ASSERT_TRUE(ts_has_exact_invocation(r, "test.main.top", "test.main.alpha"));
+        ASSERT_TRUE(ts_has_exact_invocation(r, "test.main.block", "test.main.alpha"));
+        ASSERT_TRUE(ts_has_exact_invocation(r, "test.main.block", "test.main.beta"));
+        ASSERT_EQ(find_resolved(r, ".tdz", ".target"), -1);
+        ASSERT_EQ(find_resolved(r, ".assigned", ".mutableTarget"), -1);
+        ASSERT_EQ(find_resolved(r, ".parameter", ".target"), -1);
+        ASSERT_EQ(find_resolved(r, ".defaultParam", ".target"), -1);
+        int gaps = 0;
+        for (int i = 0; i < r->resolved_calls.count; i++) {
+            const CBMResolvedCall *rc = &r->resolved_calls.items[i];
+            if (rc->reason && !strcmp(rc->reason, "local_callable_unresolved") &&
+                rc->caller_qn && (strstr(rc->caller_qn, ".tdz") ||
+                    strstr(rc->caller_qn, ".assigned") || strstr(rc->caller_qn, ".parameter") ||
+                    strstr(rc->caller_qn, ".defaultParam"))) {
+                ASSERT_EQ(rc->confidence, 0.0f);
+                ASSERT_GT(rc->site_end_byte, rc->site_start_byte);
+                gaps++;
+            }
+        }
+        ASSERT_EQ(gaps, 4);
+        cbm_free_result(r);
+    }
+    PASS();
+}
+
 /* ── Category 26: crash safety ─────────────────────────────────────────────── */
 
 TEST(tslsp_nocrash_unclosed_string) {
@@ -5353,6 +5443,7 @@ SUITE(ts_lsp) {
     /* Category 25: diagnostics */
     RUN_TEST(tslsp_diag_unknown_call_emits_unresolved);
     RUN_TEST(tslsp_local_callable_alias_and_unknown_callback);
+    RUN_TEST(tslsp_callable_scope_occurrences_and_rebinding);
 
     /* Category 26: crash safety */
     RUN_TEST(tslsp_nocrash_unclosed_string);

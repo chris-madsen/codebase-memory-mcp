@@ -1906,8 +1906,11 @@ int cbm_pipeline_build_fresh_semantic_manifest(cbm_pipeline_t *p, const char *pr
  *      import_scope (site_bind.c). An index built before holds the name
  *      chain's edges for those calls and usages of locals as references, so
  *      it rebuilds once on upgrade.
+ *  26: JS/TS lexical callable identities and alias resolution. Distinct local
+ *      definitions and unresolved call diagnostics require one rebuild. Version
+ *      25 is reserved for the independent BM25 corpus migration.
  * The unresolved-call coverage threshold remains independent. */
-enum { CBM_SEMANTIC_INDEX_VERSION = 25 };
+enum { CBM_SEMANTIC_INDEX_VERSION = 26 };
 
 typedef struct {
     cbm_gbuf_t *gbuf;
