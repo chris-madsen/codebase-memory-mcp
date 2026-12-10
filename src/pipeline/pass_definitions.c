@@ -704,7 +704,8 @@ static int create_import_edges_for_file(cbm_pipeline_ctx_t *ctx, const CBMFileRe
     } else {
         for (int j = 0; j < result->imports.count; j++) {
             const CBMImport *imp = &result->imports.items[j];
-            if (!imp->module_path) {
+            if (!imp->module_path || imp->kind == CBM_IMPORT_KIND_ES_REEXPORT_NAMED ||
+                imp->kind == CBM_IMPORT_KIND_ES_REEXPORT_STAR) {
                 continue;
             }
             const cbm_gbuf_node_t *target = cbm_pipeline_resolve_import_node(
@@ -719,6 +720,7 @@ static int create_import_edges_for_file(cbm_pipeline_ctx_t *ctx, const CBMFileRe
             }
         }
     }
+    cbm_pipeline_es_export_snapshot(ctx, result, rel, file_qn, source_node, language);
     free(file_qn);
     return count;
 }

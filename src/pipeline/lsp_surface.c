@@ -969,6 +969,38 @@ static char *surface_file_to_json(const CBMFileResult *result, CBMLanguage langu
         cbm_free(CBM_MEM_CLASS_OTHER, portable);
     }
 
+    /* Export visibility and alias/member identity affect transitive CALLS,
+     * even if the underlying function's signature did not change. */
+    if (language == CBM_LANG_JAVASCRIPT || language == CBM_LANG_TYPESCRIPT ||
+        language == CBM_LANG_TSX) {
+        yyjson_mut_val *es = yyjson_mut_obj(doc);
+        yyjson_mut_val *names = yyjson_mut_arr(doc);
+        yyjson_mut_val *exports = yyjson_mut_arr(doc);
+        bool ok = es && names && exports &&
+                  yyjson_mut_obj_add_bool(doc, es, "complete",
+                                          result && result->es_exports_complete) &&
+                  yyjson_mut_obj_add_val(doc, es, "names", names) &&
+                  yyjson_mut_obj_add_val(doc, es, "exports", exports);
+        for (size_t i = 0; ok && result && result->exports && result->exports[i]; i++)
+            ok = yyjson_mut_arr_add_strcpy(doc, names, result->exports[i]);
+        for (int i = 0; ok && result && i < result->imports.count; i++) {
+            const CBMImport *imp = &result->imports.items[i];
+            if (imp->kind != CBM_IMPORT_KIND_ES_REEXPORT_NAMED &&
+                imp->kind != CBM_IMPORT_KIND_ES_REEXPORT_STAR)
+                continue;
+            yyjson_mut_val *row = yyjson_mut_arr(doc);
+            ok = row && yyjson_mut_arr_add_int(doc, row, (int)imp->kind) &&
+                 yyjson_mut_arr_add_strcpy(doc, row, imp->local_name ? imp->local_name : "") &&
+                 yyjson_mut_arr_add_strcpy(doc, row, imp->member ? imp->member : "") &&
+                 yyjson_mut_arr_add_strcpy(doc, row, imp->module_path ? imp->module_path : "") &&
+                 yyjson_mut_arr_add_val(exports, row);
+        }
+        if (!ok || !yyjson_mut_obj_add_val(doc, root, "es", es)) {
+            yyjson_mut_doc_free(doc);
+            return NULL;
+        }
+    }
+
     if (!surface_add_python_namespace(doc, root, result, language, rel_path)) {
         yyjson_mut_doc_free(doc);
         return NULL;

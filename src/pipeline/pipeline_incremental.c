@@ -1774,6 +1774,24 @@ static int surface_removed_names(const char *stored_json, const char *fresh_json
  * NULL) file: the names it no longer declares go to `removed`. false when the
  * change cannot be repaired file by file (the rules above) or the stored data
  * cannot be read -- either way the caller declines. */
+/* Changing export visibility or the forwarded member can affect an
+ * arbitrarily distant importer, including one with no previous CALLS edge.
+ * Until the closure planner carries negative barrel dependencies, use its
+ * existing full-rebuild fallback for a changed ES export surface. */
+static bool es_export_surface_equal(const char *old_json, const char *new_json) {
+    yyjson_doc *old = old_json ? yyjson_read(old_json, strlen(old_json), 0) : NULL;
+    yyjson_doc *fresh = new_json ? yyjson_read(new_json, strlen(new_json), 0) : NULL;
+    bool ok = old && (!new_json || fresh);
+    if (ok) {
+        yyjson_val *a = yyjson_obj_get(yyjson_doc_get_root(old), "es");
+        yyjson_val *b = fresh ? yyjson_obj_get(yyjson_doc_get_root(fresh), "es") : NULL;
+        ok = (!a && !b) || (a && b && yyjson_equals(a, b));
+    }
+    yyjson_doc_free(old);
+    yyjson_doc_free(fresh);
+    return ok;
+}
+
 static bool doc_scope_repairable(const char *stored_json, const char *fresh_json,
                                  CBMHashTable *removed) {
     char *stored_dl = NULL;
@@ -3696,6 +3714,8 @@ static int closure_try_plan(cbm_pipeline_t *p, cbm_store_t *store, const char *p
             break;
         }
         why = closure_python_namespace_decline(stored_row->defs_json, fresh_row->defs_json);
+        if (!why && !es_export_surface_equal(stored_row->defs_json, fresh_row->defs_json))
+            why = "es_export_surface_changed";
         if (why) {
             break;
         }
@@ -3723,6 +3743,8 @@ static int closure_try_plan(cbm_pipeline_t *p, cbm_store_t *store, const char *p
     for (int i = 0; i < n_deleted && !why; i++) {
         const cbm_lsp_surface_row_t *gone = cbm_ht_get(rows_by_path, changed_paths[n_changed + i]);
         why = closure_python_namespace_decline(gone ? gone->defs_json : NULL, NULL);
+        if (!why && !es_export_surface_equal(gone ? gone->defs_json : NULL, NULL))
+            why = "es_export_surface_deleted";
         if (why) {
             break;
         }

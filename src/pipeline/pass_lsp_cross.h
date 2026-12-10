@@ -301,6 +301,8 @@ void cbm_pxc_dispatch_file(CBMLanguage lang, CBMFileResult *result, const char *
                            int imp_count, CBMTypeRegistry *(*rust_shared_get)(void *),
                            void *rust_shared_ctx);
 
+void cbm_pxc_resolve_es_reexports(const cbm_gbuf_t *gbuf, const char *project, const char *rel,
+                                  CBMLanguage lang, CBMFileResult *result);
 void cbm_pxc_dispatch_file_with_php_bindings(
     CBMLanguage lang, CBMFileResult *result, const char *source, int source_len, const char *rel,
     const char *def_module, const CBMCrossLspRegistries *cross_registries,

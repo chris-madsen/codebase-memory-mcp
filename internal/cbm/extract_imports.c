@@ -1661,6 +1661,8 @@ static TSNode find_es_source_node(TSNode node) {
 }
 
 // Process named_imports: import {A, B as C} from "path".
+static bool es_token(TSNode node, const char *token);
+
 static bool process_named_imports(CBMExtractCtx *ctx, TSNode sub, const char *path) {
     CBMArena *a = ctx->arena;
     bool found = false;
@@ -1681,12 +1683,25 @@ static bool process_named_imports(CBMExtractCtx *ctx, TSNode sub, const char *pa
                 !ts_node_is_null(local) ? cbm_node_text(a, local, ctx->source) : member;
             /* The member the local binds survives an alias: a call through
              * `navigate` from `{ get as navigate }` is the module's `get`. */
-            CBMImport imp = {.local_name = local_name, .module_path = path, .member = member};
+            CBMImport imp = {.local_name = local_name, .module_path = path, .member = member,
+                             .kind = es_token(imp_spec, "type") ? CBM_IMPORT_KIND_ES_TYPE_ONLY
+                                                               : CBM_IMPORT_KIND_DEFAULT};
             cbm_imports_push(&ctx->result->imports, a, imp);
             found = true;
         }
     }
     return found;
+}
+
+/* Only unnamed grammar tokens count as keywords, not a named identifier
+ * whose source spelling happens to be "type". */
+static bool es_token(TSNode node, const char *token) {
+    for (uint32_t i = 0; i < ts_node_child_count(node); i++) {
+        TSNode child = ts_node_child(node, i);
+        if (!ts_node_is_named(child) && strcmp(ts_node_type(child), token) == 0)
+            return true;
+    }
+    return false;
 }
 
 // Process an import_clause node: default, namespace, and named imports.
@@ -1709,7 +1724,8 @@ static bool process_import_clause(CBMExtractCtx *ctx, TSNode clause, const char 
             }
             if (!ts_node_is_null(as_name)) {
                 char *name = cbm_node_text(a, as_name, ctx->source);
-                CBMImport imp = {.local_name = name, .module_path = path};
+                CBMImport imp = {.local_name = name, .module_path = path,
+                                 .kind = CBM_IMPORT_KIND_ES_NAMESPACE};
                 cbm_imports_push(&ctx->result->imports, a, imp);
                 found = true;
             }
@@ -1733,6 +1749,7 @@ static bool process_es_import_statement(CBMExtractCtx *ctx, TSNode node) {
     if (!path || !path[0]) {
         return false;
     }
+    int first_import = ctx->result->imports.count;
     uint32_t nc = ts_node_child_count(node);
     bool found = false;
     for (uint32_t j = 0; j < nc; j++) {
@@ -1754,6 +1771,10 @@ static bool process_es_import_statement(CBMExtractCtx *ctx, TSNode node) {
         CBMImport imp = {
             .local_name = path_last(a, path), .module_path = path, .local_name_synthesized = true};
         cbm_imports_push(&ctx->result->imports, a, imp);
+    }
+    if (es_token(node, "type")) {
+        for (int i = first_import; i < ctx->result->imports.count; i++)
+            ctx->result->imports.items[i].kind = CBM_IMPORT_KIND_ES_TYPE_ONLY;
     }
     return true;
 }
@@ -1856,10 +1877,136 @@ static bool process_commonjs_require(CBMExtractCtx *ctx, TSNode call) {
     return true;
 }
 
+/* Keep explicit export facts distinct from local bindings. The ordinary
+ * dependency IMPORTS edge remains, but a re-export never binds a local name. */
+typedef struct {
+    const char **names;
+    size_t count;
+    size_t capacity;
+    bool complete;
+} es_exports_t;
+
+static void es_export_name(CBMExtractCtx *ctx, es_exports_t *out, TSNode node) {
+    if (ts_node_is_null(node) || strcmp(ts_node_type(node), "identifier") != 0) {
+        out->complete = false;
+        return;
+    }
+    if (out->count + 1 >= out->capacity) {
+        size_t capacity = out->capacity ? out->capacity * 2 : 8;
+        const char **names = cbm_arena_alloc(ctx->arena, capacity * sizeof(*names));
+        if (!names) {
+            out->complete = false;
+            return;
+        }
+        if (out->count)
+            memcpy(names, out->names, out->count * sizeof(*names));
+        out->names = names;
+        out->capacity = capacity;
+    }
+    const char *name = cbm_node_text(ctx->arena, node, ctx->source);
+    if (!name || !name[0]) {
+        out->complete = false;
+        return;
+    }
+    out->names[out->count++] = name;
+    out->names[out->count] = NULL;
+}
+
+static void es_export_statement(CBMExtractCtx *ctx, TSNode node, es_exports_t *out) {
+    CBMArena *a = ctx->arena;
+    TSNode src = ts_node_child_by_field_name(node, TS_FIELD("source"));
+    const char *path = ts_node_is_null(src) ? NULL :
+        strip_quotes(a, cbm_node_text(a, src, ctx->source));
+    bool type_only = es_token(node, "type");
+    if (es_token(node, "default"))
+        return; /* a default export never participates in export-star */
+    bool handled = false;
+    for (uint32_t i = 0; i < ts_node_child_count(node); i++) {
+        TSNode child = ts_node_child(node, i);
+        const char *kind = ts_node_type(child);
+        if (strcmp(kind, "export_clause") == 0) {
+            handled = true;
+            for (uint32_t j = 0; j < ts_node_named_child_count(child); j++) {
+                TSNode spec = ts_node_named_child(child, j);
+                if (strcmp(ts_node_type(spec), "export_specifier") != 0)
+                    continue;
+                if (type_only || es_token(spec, "type"))
+                    continue;
+                TSNode original = ts_node_child_by_field_name(spec, TS_FIELD("name"));
+                TSNode alias = ts_node_child_by_field_name(spec, TS_FIELD("alias"));
+                if (ts_node_is_null(original) ||
+                    strcmp(ts_node_type(original), "identifier") != 0 ||
+                    (!ts_node_is_null(alias) && strcmp(ts_node_type(alias), "identifier") != 0)) {
+                    out->complete = false;
+                    continue;
+                }
+                const char *member = cbm_node_text(a, original, ctx->source);
+                const char *public_name = ts_node_is_null(alias) ? member :
+                    cbm_node_text(a, alias, ctx->source);
+                if (!member || !public_name) {
+                    out->complete = false;
+                    continue;
+                }
+                if (path && path[0]) {
+                    CBMImport imp = {.local_name = public_name, .module_path = path, .member = member,
+                                     .local_name_synthesized = true,
+                                     .kind = CBM_IMPORT_KIND_ES_REEXPORT_NAMED};
+                    cbm_imports_push(&ctx->result->imports, a, imp);
+                } else if (strcmp(member, public_name) == 0) {
+                    es_export_name(ctx, out, original);
+                } else {
+                    /* Local export aliases need their own binding proof. */
+                    out->complete = false;
+                }
+            }
+        } else if (strcmp(kind, "*") == 0 && path && path[0]) {
+            handled = true;
+            if (!type_only) {
+                CBMImport imp = {.local_name = "*", .module_path = path,
+                                 .local_name_synthesized = true,
+                                 .kind = CBM_IMPORT_KIND_ES_REEXPORT_STAR};
+                cbm_imports_push(&ctx->result->imports, a, imp);
+            }
+        }
+    }
+    if (path && path[0]) {
+        /* Retain the module dependency even for type-only or unsupported
+         * namespace re-exports. Unsupported runtime exports fail closed. */
+        CBMImport imp = {.local_name = path_last(a, path), .module_path = path,
+                         .local_name_synthesized = true};
+        cbm_imports_push(&ctx->result->imports, a, imp);
+        if (!handled && !type_only)
+            out->complete = false;
+        return;
+    }
+    if (handled || type_only)
+        return;
+    TSNode decl = ts_node_child_by_field_name(node, TS_FIELD("declaration"));
+    if (ts_node_is_null(decl)) {
+        out->complete = false;
+        return;
+    }
+    const char *kind = ts_node_type(decl);
+    if (strcmp(kind, "interface_declaration") == 0 ||
+        strcmp(kind, "type_alias_declaration") == 0)
+        return;
+    if (strcmp(kind, "lexical_declaration") == 0 ||
+        strcmp(kind, "variable_declaration") == 0) {
+        for (uint32_t i = 0; i < ts_node_named_child_count(decl); i++) {
+            TSNode var = ts_node_named_child(decl, i);
+            if (strcmp(ts_node_type(var), "variable_declarator") == 0)
+                es_export_name(ctx, out, ts_node_child_by_field_name(var, TS_FIELD("name")));
+        }
+        return;
+    }
+    es_export_name(ctx, out, ts_node_child_by_field_name(decl, TS_FIELD("name")));
+}
+
 static void walk_es_imports(CBMExtractCtx *ctx, TSNode root) {
     TSNodeStack stack;
     ts_nstack_init(&stack, ctx, CBM_SZ_512);
     ts_nstack_push(&stack, root);
+    es_exports_t exports = {.complete = !ts_node_has_error(root)};
 
     while (stack.count > 0) {
         TSNode node = ts_nstack_pop(&stack);
@@ -1871,23 +2018,9 @@ static void walk_es_imports(CBMExtractCtx *ctx, TSNode root) {
                 push_children = false;
             }
         } else if (strcmp(kind, "export_statement") == 0) {
-            /* Re-export: `export { x } from './mod'` / `export * from './mod'`.
-             * It carries a `source` string just like an import and creates the
-             * same module dependency. */
-            TSNode src = ts_node_child_by_field_name(node, TS_FIELD("source"));
-            if (!ts_node_is_null(src)) {
-                char *path = strip_quotes(ctx->arena, cbm_node_text(ctx->arena, src, ctx->source));
-                if (path && path[0]) {
-                    /* A re-export binds no local name in this file. */
-                    CBMImport imp = {.local_name = path_last(ctx->arena, path),
-                                     .module_path = path,
-                                     .local_name_synthesized = true};
-                    cbm_imports_push(&ctx->result->imports, ctx->arena, imp);
-                }
-            }
+            if (ts_node_eq(ts_node_parent(node), root))
+                es_export_statement(ctx, node, &exports);
         } else if (strcmp(kind, "call_expression") == 0) {
-            /* CommonJS require() — only consume the node if we recognized
-             * it as a require call; otherwise keep traversing the children. */
             if (process_commonjs_require(ctx, node)) {
                 push_children = false;
             }
@@ -1896,6 +2029,11 @@ static void walk_es_imports(CBMExtractCtx *ctx, TSNode root) {
         if (push_children) {
             ts_nstack_push_children(&stack, node);
         }
+    }
+    if (ctx->language == CBM_LANG_JAVASCRIPT || ctx->language == CBM_LANG_TYPESCRIPT ||
+        ctx->language == CBM_LANG_TSX) {
+        ctx->result->exports = exports.names;
+        ctx->result->es_exports_complete = exports.complete;
     }
 }
 

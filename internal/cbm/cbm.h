@@ -536,6 +536,10 @@ typedef enum {
     CBM_IMPORT_KIND_FUNCTION,    // PHP `use function A\b`
     CBM_IMPORT_KIND_CONST,       // PHP `use const A\B`
     CBM_IMPORT_KIND_TEMPLATE,    // CFML tag with a template attribute
+    CBM_IMPORT_KIND_ES_NAMESPACE,
+    CBM_IMPORT_KIND_ES_TYPE_ONLY,
+    CBM_IMPORT_KIND_ES_REEXPORT_NAMED,
+    CBM_IMPORT_KIND_ES_REEXPORT_STAR,
 } CBMImportKind;
 
 typedef struct {
@@ -564,7 +568,9 @@ typedef struct {
  * through it would be fabricated by construction). THE one rule every CALLS
  * import-map builder applies. */
 static inline bool cbm_import_binds_runtime_name(const CBMImport *imp) {
-    return imp && !imp->type_checking_only;
+    return imp && !imp->type_checking_only &&
+           imp->kind != CBM_IMPORT_KIND_ES_REEXPORT_NAMED &&
+           imp->kind != CBM_IMPORT_KIND_ES_REEXPORT_STAR;
 }
 
 /* Content-only ordered Python namespace facts; no resolved target identities.
@@ -1099,6 +1105,9 @@ typedef struct CBMFileResult {
     const char *module_qn;      // module qualified name
     const char *namespace_name; // declared namespace/package (Java/Kotlin/C#/PHP), NULL if none
     const char **exports;       // NULL-terminated (NULL if none)
+    /* JS/TS: exports holds explicit local runtime export names. Only a
+     * complete, clean AST walk can establish absence through a star export. */
+    bool es_exports_complete;
     const char **constants;     // NULL-terminated (NULL if none)
     const char **global_vars;   // NULL-terminated (NULL if none)
     const char **macros;        // NULL-terminated, C/C++ only (NULL if none)

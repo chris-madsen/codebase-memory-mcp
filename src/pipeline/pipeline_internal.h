@@ -975,6 +975,9 @@ void cbm_pipeline_emit_field_call_usage(cbm_gbuf_t *gbuf, const cbm_gbuf_node_t 
  * top-level index from cbm_pipeline_import_maps_build (NULL when no Scala
  * file is among the importers).  `source_file_qn` is the importing file's
  * __file__ QN, used to avoid self-imports in step 3. */
+void cbm_pipeline_es_export_snapshot(cbm_pipeline_ctx_t *ctx, const CBMFileResult *result,
+                                      const char *rel, const char *file_qn,
+                                      const cbm_gbuf_node_t *file, CBMLanguage lang);
 const cbm_gbuf_node_t *cbm_pipeline_resolve_import_node(const cbm_pipeline_ctx_t *ctx,
                                                         const char *source_rel,
                                                         const char *source_file_qn,
@@ -1917,7 +1920,7 @@ int cbm_pipeline_build_fresh_semantic_manifest(cbm_pipeline_t *p, const char *pr
  *      keep trace totals unknown for unbounded imported-call targets.
  *  28: share URL-argument service inference across sequential and parallel resolution.
  * The unresolved-call coverage threshold remains independent. */
-enum { CBM_SEMANTIC_INDEX_VERSION = 28 };
+enum { CBM_SEMANTIC_INDEX_VERSION = 29 };
 
 typedef struct {
     cbm_gbuf_t *gbuf;

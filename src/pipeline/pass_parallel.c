@@ -1932,7 +1932,8 @@ static int create_imports_edges(cbm_pipeline_ctx_t *ctx, const CBMFileResult *re
     } else {
         for (int j = 0; j < result->imports.count; j++) {
             CBMImport *imp = &result->imports.items[j];
-            if (!imp->module_path) {
+            if (!imp->module_path || imp->kind == CBM_IMPORT_KIND_ES_REEXPORT_NAMED ||
+                imp->kind == CBM_IMPORT_KIND_ES_REEXPORT_STAR) {
                 continue;
             }
             const cbm_gbuf_node_t *target = cbm_pipeline_resolve_import_node(
@@ -1947,6 +1948,7 @@ static int create_imports_edges(cbm_pipeline_ctx_t *ctx, const CBMFileResult *re
             }
         }
     }
+    cbm_pipeline_es_export_snapshot(ctx, result, rel, file_qn, source_node, language);
     free(file_qn);
     return count;
 }
@@ -3297,7 +3299,8 @@ static int lsp_idx_site_row_cmp(const void *lhs, const void *rhs) {
 static bool lsp_local_callable_unresolved(const CBMResolvedCall *rc) {
     return rc->kind == CBM_RESOLVED_INVOCATION && rc->strategy && rc->reason &&
            strcmp(rc->strategy, "lsp_unresolved") == 0 &&
-           strcmp(rc->reason, "local_callable_unresolved") == 0;
+           (strcmp(rc->reason, "local_callable_unresolved") == 0 ||
+            strcmp(rc->reason, "es_export_unproven") == 0);
 }
 
 static void lsp_idx_build_site_rows(cbm_pipeline_lsp_index_t *idx,
@@ -5180,6 +5183,7 @@ static void resolve_worker(int worker_id, void *ctx_ptr) {
                     own_lsp_map ? lsp_keys : imp_keys, own_lsp_map ? lsp_vals : imp_vals,
                     own_lsp_map ? lsp_count : imp_count, pp_rust_shared_registry_get, rc,
                     &php_vendor);
+                cbm_pxc_resolve_es_reexports(rc->main_gbuf, rc->project_name, rel, lang, result);
                 if (own_lsp_map) {
                     cbm_pxc_free_import_map(lsp_keys, lsp_vals, lsp_count);
                 }

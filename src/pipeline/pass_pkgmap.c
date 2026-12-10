@@ -4144,6 +4144,107 @@ const cbm_gbuf_node_t *cbm_pipeline_resolve_import_node(const cbm_pipeline_ctx_t
                                      true, language, scala_index);
 }
 
+
+static bool es_snapshot_language(CBMLanguage lang) {
+    return lang == CBM_LANG_JAVASCRIPT || lang == CBM_LANG_TYPESCRIPT || lang == CBM_LANG_TSX;
+}
+
+static const cbm_gbuf_node_t *es_snapshot_target(const cbm_pipeline_ctx_t *ctx,
+                                               const char *rel, const char *file_qn,
+                                               CBMLanguage lang, const CBMImport *imp) {
+    const cbm_gbuf_node_t *target =
+        cbm_pipeline_resolve_import_node(ctx, rel, file_qn, lang, imp, NULL, NULL);
+    if (!target || !target->file_path || !target->label)
+        return NULL;
+    if (strcmp(target->label, "Folder") == 0) {
+        target = es_module_for_path(ctx, target->file_path);
+        if (!target || !target->file_path)
+            return NULL;
+    }
+    if (!es_snapshot_language(cbm_language_for_filename(path_leaf(target->file_path))))
+        return NULL;
+    return cbm_pipeline_file_node(ctx->gbuf, ctx->project_name, target->file_path);
+}
+
+/* File-owned snapshot of exact ES export facts. Re-export rows are not local
+ * IMPORTS bindings. The ordinary dependency edge remains in the graph.
+ * Publish on the coordinator before cross-file resolution borrows the graph. */
+void cbm_pipeline_es_export_snapshot(cbm_pipeline_ctx_t *ctx, const CBMFileResult *result,
+                                      const char *rel, const char *file_qn,
+                                      const cbm_gbuf_node_t *file, CBMLanguage lang) {
+    if (!es_snapshot_language(lang))
+        return;
+    static const char prefix[] = "{\"es_exports_complete\":1,";
+    char *old_json = file->properties_json;
+    if (old_json && strncmp(old_json, prefix, sizeof(prefix) - 1) == 0)
+        old_json[sizeof(prefix) - 3] = '0';
+    if (!result->es_exports_complete)
+        return;
+    yyjson_doc *old = old_json ? yyjson_read(old_json, strlen(old_json), 0) : NULL;
+    yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *root = doc ? yyjson_mut_obj(doc) : NULL;
+    yyjson_mut_val *names = doc ? yyjson_mut_arr(doc) : NULL;
+    yyjson_mut_val *bindings = doc ? yyjson_mut_arr(doc) : NULL;
+    bool ok = root && names && bindings &&
+              (!old_json || (old && yyjson_is_obj(yyjson_doc_get_root(old)))) &&
+              yyjson_mut_obj_add_int(doc, root, "es_exports_complete", 1) &&
+              yyjson_mut_obj_add_val(doc, root, "es_local_exports", names) &&
+              yyjson_mut_obj_add_val(doc, root, "es_bindings", bindings);
+    if (!ok)
+        goto done;
+    yyjson_mut_doc_set_root(doc, root);
+    if (old) {
+        size_t idx, max;
+        yyjson_val *key, *value;
+        yyjson_obj_foreach(yyjson_doc_get_root(old), idx, max, key, value) {
+            const char *name = yyjson_get_str(key);
+            if (strcmp(name, "es_exports_complete") == 0 ||
+                strcmp(name, "es_local_exports") == 0 || strcmp(name, "es_bindings") == 0)
+                continue;
+            yyjson_mut_val *copy = yyjson_val_mut_copy(doc, value);
+            if (!copy || !yyjson_mut_obj_add_val(doc, root, name, copy)) {
+                ok = false;
+                goto done;
+            }
+        }
+    }
+    for (size_t i = 0; result->exports && result->exports[i] && ok; i++)
+        ok = yyjson_mut_arr_add_strcpy(doc, names, result->exports[i]);
+    for (int i = 0; i < result->imports.count && ok; i++) {
+        const CBMImport *imp = &result->imports.items[i];
+        const char *kind = NULL;
+        switch (imp->kind) {
+        case CBM_IMPORT_KIND_ES_REEXPORT_NAMED: kind = "named"; break;
+        case CBM_IMPORT_KIND_ES_REEXPORT_STAR: kind = "star"; break;
+        case CBM_IMPORT_KIND_ES_NAMESPACE: kind = "namespace"; break;
+        case CBM_IMPORT_KIND_DEFAULT:
+            if (imp->member && !imp->local_name_synthesized && !imp->is_default)
+                kind = "import";
+            break;
+        default: break;
+        }
+        if (!kind || !imp->local_name || !imp->module_path)
+            continue;
+        const cbm_gbuf_node_t *target = es_snapshot_target(ctx, rel, file_qn, lang, imp);
+        yyjson_mut_val *entry = yyjson_mut_obj(doc);
+        ok = entry && yyjson_mut_obj_add_strcpy(doc, entry, "kind", kind) &&
+             yyjson_mut_obj_add_strcpy(doc, entry, "name", imp->local_name) &&
+             yyjson_mut_obj_add_strcpy(doc, entry, "member", imp->member ? imp->member : "") &&
+             yyjson_mut_obj_add_strcpy(doc, entry, "target",
+                                      target ? target->qualified_name : "") &&
+             yyjson_mut_arr_add_val(bindings, entry);
+    }
+    if (ok) {
+        char *props = yyjson_mut_write(doc, 0, NULL);
+        if (props)
+            (void)cbm_gbuf_node_set_properties_json((cbm_gbuf_node_t *)file, props);
+        free(props);
+    }
+done:
+    yyjson_doc_free(old);
+    yyjson_mut_doc_free(doc);
+}
+
 /* PHP binding evidence is per File. The first field is canonical so its
  * completion bit can be invalidated without allocating, before a rebuild.
  * Node properties are exclusively owned heap strings; both writers run on

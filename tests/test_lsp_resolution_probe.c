@@ -1991,7 +1991,119 @@ TEST(lrp_ruby_cross_file_singleton_and_mixin) {
  * SUITE registration
  * ══════════════════════════════════════════════════════════════════════ */
 
+
+/* #2900 follow-up: import aliases and re-export aliases are distinct names.
+ * Exercise the same resolver in the small and parallel extraction paths. */
+static int lrp_ts_reexport_fixture(bool parallel) {
+    LRP_File f[80] = {
+        {"package.json", "{\"name\":\"fixture\",\"type\":\"module\",\"private\":true,\"workspaces\":[\"packages/*\"]}"},
+        {"tsconfig.json", "{\"compilerOptions\":{\"baseUrl\":\".\",\"paths\":{"
+                          "\"@fixture/leaf\":[\"src/leaf.ts\"],"
+                          "\"@fixture/barrel\":[\"src/renamed.ts\"],"
+                          "\"@fixture/pkg\":[\"packages/pkg/src/index.ts\"]}}}"},
+        {"src/leaf.ts", "export function target(): number { return 7; }\n"
+                        "function privateTarget(): number { return 1; }\n"},
+        {"src/same.ts", "export { target } from './leaf';\n"},
+        {"src/renamed.ts", "export { target as renamed } from './leaf';\n"},
+        {"src/star.ts", "export * from './leaf';\n"},
+        {"src/hop.ts", "export { renamed as twice } from './renamed';\n"},
+        {"packages/pkg/package.json", "{\"name\":\"@fixture/pkg\",\"version\":\"1.0.0\","
+                                      "\"type\":\"module\",\"exports\":\"./src/index.ts\"}"},
+        {"packages/pkg/src/impl.ts", "export function packageTarget() { return 9; }\n"},
+        {"packages/pkg/src/index.ts", "export { packageTarget as exposed } from './impl';\n"},
+        {"src/other.ts", "export function target(): number { return 8; }\n"},
+        {"src/ambiguous.ts", "export * from './leaf'; export * from './other';\n"},
+        {"src/cycleA.ts", "export * from './cycleB';\n"},
+        {"src/cycleB.ts", "export * from './cycleA';\n"},
+        {"src/typebarrel.ts", "export type { target as onlyType } from './leaf';\n"},
+        {"src/main.ts",
+         "import { target, target as directAlias } from './leaf';\n"
+         "import { target as sameExport } from './same';\n"
+         "import { renamed } from './renamed';\n"
+         "import { target as starExport } from './star';\n"
+         "import { twice } from './hop';\n"
+         "import * as leafNs from './leaf';\n"
+         "import * as barrelNs from './renamed';\n"
+         "import { target as pathTarget } from '@fixture/leaf';\n"
+         "import { renamed as pathBarrel } from '@fixture/barrel';\n"
+         "import { exposed } from '@fixture/pkg';\n"
+         "import { target as ambiguous } from './ambiguous';\n"
+         "import { privateTarget as hidden } from './star';\n"
+         "import { target as cyclic } from './cycleA';\n"
+         "import { onlyType } from './typebarrel';\n"
+         "export function direct() { return target(); }\n"
+         "export function viaImportAlias() { return directAlias(); }\n"
+         "export function viaSame() { return sameExport(); }\n"
+         "export function viaRename() { return renamed(); }\n"
+         "export function viaStar() { return starExport(); }\n"
+         "export function viaHop() { return twice(); }\n"
+         "export function viaNamespace() { return leafNs.target(); }\n"
+         "export function viaBarrelNamespace() { return barrelNs.renamed(); }\n"
+         "export function viaPath() { return pathTarget(); }\n"
+         "export function viaPathBarrel() { return pathBarrel(); }\n"
+         "export function viaPackage() { return exposed(); }\n"
+         "export function shadow(renamed: () => number) { return renamed(); }\n"
+         "export function badStar() { return ambiguous(); }\n"
+         "export function badPrivate() { return hidden(); }\n"
+         "export function badCycle() { return cyclic(); }\n"
+         "export function badType() { return onlyType(); }\n"},
+    };
+    int count = 16;
+    char fillers[60][64];
+    if (parallel) {
+        for (int i = 0; i < 60; i++) {
+            snprintf(fillers[i], sizeof(fillers[i]), "src/filler%d.ts", i);
+            f[count++] = (LRP_File){fillers[i], "// no bindings\n"};
+        }
+    }
+    LRP_Proj lp;
+    cbm_store_t *store = lrp_index(&lp, f, count);
+    ASSERT_NOT_NULL(store);
+    const char *positive[] = {"main.direct", "main.viaImportAlias", "main.viaSame",
+        "main.viaRename", "main.viaStar", "main.viaHop", "main.viaNamespace",
+        "main.viaBarrelNamespace", "main.viaPath", "main.viaPathBarrel"};
+    int matched = 0;
+    for (size_t i = 0; i < sizeof(positive)/sizeof(*positive); i++) {
+        int found = lrp_exact_edge_by_qn_suffix(store, lp.project, "CALLS", positive[i],
+                                               "leaf.target");
+        printf("  [ES export %s] %s -> leaf.target: %d\n",
+               parallel ? "parallel" : "small", positive[i], found);
+        if (found == 1)
+            matched++;
+    }
+    int pkg = lrp_exact_edge_by_qn_suffix(store, lp.project, "CALLS", "main.viaPackage",
+                                         "impl.packageTarget");
+    int shadow = lrp_exact_edge_by_qn_suffix(store, lp.project, "CALLS", "main.shadow", "leaf.target");
+    int ambiguous = lrp_exact_edge_by_qn_suffix(store, lp.project, "CALLS", "main.badStar", "leaf.target");
+    int ambiguous_other = lrp_exact_edge_by_qn_suffix(store, lp.project, "CALLS", "main.badStar", "other.target");
+    int hidden = lrp_exact_edge_by_qn_suffix(store, lp.project, "CALLS", "main.badPrivate", "leaf.privateTarget");
+    int cycle = lrp_exact_edge_by_qn_suffix(store, lp.project, "CALLS", "main.badCycle", "leaf.target");
+    int type = lrp_exact_edge_by_qn_suffix(store, lp.project, "CALLS", "main.badType", "leaf.target");
+    printf("  [ES export %s] package=%d, negatives=%d,%d,%d,%d,%d,%d\n",
+           parallel ? "parallel" : "small", pkg, shadow, ambiguous, ambiguous_other, hidden, cycle, type);
+    lrp_cleanup(&lp, store);
+    ASSERT_EQ(matched, 10);
+    ASSERT_EQ(pkg, 1);
+    ASSERT_EQ(shadow, 0);
+    ASSERT_EQ(ambiguous, 0);
+    ASSERT_EQ(ambiguous_other, 0);
+    ASSERT_EQ(hidden, 0);
+    ASSERT_EQ(cycle, 0);
+    ASSERT_EQ(type, 0);
+    PASS();
+}
+
+TEST(lrp_ts_reexports_small) {
+    return lrp_ts_reexport_fixture(false);
+}
+
+TEST(lrp_ts_reexports_parallel) {
+    return lrp_ts_reexport_fixture(true);
+}
+
 SUITE(lsp_resolution_probe) {
+    RUN_TEST(lrp_ts_reexports_small);
+    RUN_TEST(lrp_ts_reexports_parallel);
 
     /* ── Go (lsp_cross WIRED) — all 8 scenarios GREEN ── */
     RUN_TEST(lrp_go_s1_crossfile_call);

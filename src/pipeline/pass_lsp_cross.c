@@ -44,6 +44,7 @@
 #include "foundation/compat_fs.h"
 #include "foundation/compat.h" /* CBM_TLS */
 
+#include <yyjson/yyjson.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -2941,6 +2942,196 @@ static char *pxc_occurrence_key(CBMArena *keys, const CBMResolvedCall *rc) {
                              rc->site_start_byte, rc->site_end_byte, (unsigned)rc->source_origin);
 }
 
+
+/* A missing member is distinct from an unknown or ambiguous export. This is
+ * important for export-star: an unreadable branch cannot prove uniqueness. */
+typedef enum { ES_UNKNOWN, ES_ABSENT, ES_FOUND } es_lookup_t;
+typedef struct {
+    es_lookup_t status;
+    const cbm_gbuf_node_t *node;
+} es_answer_t;
+
+static yyjson_doc *es_snapshot(const cbm_gbuf_node_t *file) {
+    if (!file || !file->properties_json)
+        return NULL;
+    yyjson_doc *doc = yyjson_read(file->properties_json, strlen(file->properties_json), 0);
+    if (!doc)
+        return NULL;
+    yyjson_val *root = yyjson_doc_get_root(doc);
+    if (yyjson_get_int(yyjson_obj_get(root, "es_exports_complete")) != 1 ||
+        !yyjson_is_arr(yyjson_obj_get(root, "es_local_exports")) ||
+        !yyjson_is_arr(yyjson_obj_get(root, "es_bindings"))) {
+        yyjson_doc_free(doc);
+        return NULL;
+    }
+    return doc;
+}
+
+static bool es_field_eq(yyjson_val *entry, const char *key, const char *expected) {
+    const char *s = yyjson_get_str(yyjson_obj_get(entry, key));
+    return s && strcmp(s, expected) == 0;
+}
+
+static const cbm_gbuf_node_t *es_binding_target(const cbm_gbuf_t *gbuf, yyjson_val *entry) {
+    const char *qn = yyjson_get_str(yyjson_obj_get(entry, "target"));
+    return qn && *qn ? cbm_gbuf_find_by_qn(gbuf, qn) : NULL;
+}
+
+static es_answer_t es_export_lookup(const cbm_gbuf_t *gbuf, const char *project,
+                                   const cbm_gbuf_node_t *file, const char *name,
+                                   unsigned depth, unsigned *budget) {
+    es_answer_t answer = {ES_UNKNOWN, NULL};
+    if (!file || !name || !*name || depth >= 32 || !*budget)
+        return answer;
+    --*budget;
+    yyjson_doc *doc = es_snapshot(file);
+    if (!doc)
+        return answer;
+    yyjson_val *root = yyjson_doc_get_root(doc);
+    yyjson_val *names = yyjson_obj_get(root, "es_local_exports");
+    yyjson_val *rows = yyjson_obj_get(root, "es_bindings");
+    size_t i, n;
+    yyjson_val *row;
+    yyjson_arr_foreach(names, i, n, row) {
+        const char *local = yyjson_get_str(row);
+        if (local && strcmp(local, name) == 0) {
+            char *qn = cbm_pipeline_fqn_compute(project, file->file_path, name);
+            const cbm_gbuf_node_t *target = qn ? cbm_gbuf_find_by_qn(gbuf, qn) : NULL;
+            free(qn);
+            if (target && target->label && strcmp(target->label, "Function") == 0 &&
+                target->file_path && strcmp(target->file_path, file->file_path) == 0)
+                answer = (es_answer_t){ES_FOUND, target};
+            goto done;
+        }
+    }
+    /* A named export overrides all export-star branches. */
+    unsigned explicit_count = 0;
+    yyjson_arr_foreach(rows, i, n, row) {
+        if (es_field_eq(row, "kind", "named") && es_field_eq(row, "name", name)) {
+            if (++explicit_count > 1) {
+                answer = (es_answer_t){ES_UNKNOWN, NULL};
+                goto done;
+            }
+            answer = es_export_lookup(gbuf, project, es_binding_target(gbuf, row),
+                                      yyjson_get_str(yyjson_obj_get(row, "member")), depth + 1,
+                                      budget);
+        }
+    }
+    if (explicit_count)
+        goto done;
+    answer.status = ES_ABSENT;
+    if (strcmp(name, "default") == 0)
+        goto done;
+    yyjson_arr_foreach(rows, i, n, row) {
+        if (!es_field_eq(row, "kind", "star"))
+            continue;
+        es_answer_t branch = es_export_lookup(gbuf, project, es_binding_target(gbuf, row), name,
+                                              depth + 1, budget);
+        if (branch.status == ES_UNKNOWN ||
+            (branch.status == ES_FOUND && answer.node && answer.node != branch.node)) {
+            answer = (es_answer_t){ES_UNKNOWN, NULL};
+            goto done;
+        }
+        if (branch.status == ES_FOUND)
+            answer = branch;
+    }
+done:
+    yyjson_doc_free(doc);
+    return answer;
+}
+
+/* Extend only exact unresolved import invocations from the native TS LSP,
+ * which has already checked lexical shadowing. Never replace a proven row. */
+void cbm_pxc_resolve_es_reexports(const cbm_gbuf_t *gbuf, const char *project, const char *rel,
+                                  CBMLanguage lang, CBMFileResult *result) {
+    if (lang != CBM_LANG_JAVASCRIPT && lang != CBM_LANG_TYPESCRIPT && lang != CBM_LANG_TSX)
+        return;
+    if (!result || !result->resolved_calls.count)
+        return;
+    const cbm_gbuf_node_t *file = cbm_pipeline_file_node(gbuf, project, rel);
+    yyjson_doc *doc = es_snapshot(file);
+    if (!doc)
+        return;
+    yyjson_val *rows = yyjson_obj_get(yyjson_doc_get_root(doc), "es_bindings");
+    CBMArena keys;
+    cbm_arena_init(&keys);
+    CBMResolvedCallArray *calls = &result->resolved_calls;
+    int original = calls->count;
+    CBMHashTable *seen = cbm_ht_create((uint32_t)original + 1);
+    if (!seen)
+        goto done;
+    for (int i = 0; i < original; i++) {
+        const CBMResolvedCall *r = &calls->items[i];
+        if (cbm_pipeline_invocation_row(r)) {
+            char *key = pxc_occurrence_key(&keys, r);
+            if (key)
+                cbm_ht_set(seen, key, (void *)(uintptr_t)1);
+        }
+    }
+    for (int i = 0; i < original; i++) {
+        CBMResolvedCall r = calls->items[i];
+        if (!r.reason || !r.caller_qn || !r.callee_qn ||
+            r.kind != CBM_RESOLVED_INVOCATION || r.site_end_byte <= r.site_start_byte)
+            continue;
+        bool ns = strcmp(r.reason, "module_symbol_not_in_registry") == 0;
+        if (!ns && strcmp(r.reason, "import_symbol_not_in_registry") != 0)
+            continue;
+        char *key = pxc_occurrence_key(&keys, &r);
+        if (!key || cbm_ht_get(seen, key))
+            continue;
+        const char *dot = ns ? strchr(r.callee_qn, '.') : NULL;
+        if (ns && (!dot || !dot[1] || strchr(dot + 1, '.')))
+            continue;
+        size_t len = dot ? (size_t)(dot - r.callee_qn) : strlen(r.callee_qn);
+        yyjson_val *binding = NULL, *row;
+        size_t j, n;
+        yyjson_arr_foreach(rows, j, n, row) {
+            const char *local = yyjson_get_str(yyjson_obj_get(row, "name"));
+            if (!local || strlen(local) != len || strncmp(local, r.callee_qn, len) != 0 ||
+                !es_field_eq(row, "kind", ns ? "namespace" : "import"))
+                continue;
+            if (binding) {
+                binding = NULL;
+                break;
+            }
+            binding = row;
+        }
+        if (!binding)
+            continue;
+        const cbm_gbuf_node_t *target = es_binding_target(gbuf, binding);
+        const char *name = dot ? dot + 1 : yyjson_get_str(yyjson_obj_get(binding, "member"));
+        unsigned budget = 256;
+        es_answer_t answer = es_export_lookup(gbuf, project, target, name, 0, &budget);
+        if (answer.status != ES_FOUND || !answer.node) {
+            yyjson_doc *target_doc = es_snapshot(target);
+            yyjson_val *target_rows = target_doc ?
+                yyjson_obj_get(yyjson_doc_get_root(target_doc), "es_bindings") : NULL;
+            size_t k, total;
+            yyjson_val *entry;
+            yyjson_arr_foreach(target_rows, k, total, entry) {
+                if (es_field_eq(entry, "kind", "named") || es_field_eq(entry, "kind", "star")) {
+                    calls->items[i].reason = "es_export_unproven";
+                    break;
+                }
+            }
+            yyjson_doc_free(target_doc);
+            continue;
+        }
+        r.reason = r.callee_qn;
+        r.callee_qn = cbm_arena_strdup(&result->arena, answer.node->qualified_name);
+        if (!r.callee_qn)
+            continue;
+        r.strategy = "lsp_import_alias";
+        r.confidence = 0.95f;
+        cbm_resolvedcall_push(calls, &result->arena, r);
+        cbm_ht_set(seen, key, (void *)(uintptr_t)1);
+    }
+    cbm_ht_free(seen);
+done:
+    cbm_arena_destroy(&keys);
+    yyjson_doc_free(doc);
+}
+
 /* #1555: the per-file pass sees only the file's own declarations, so a receiver
  * typed by another file (`val type: ProtoType`) is unknown there and
  * `type.hashCode()` gets the kotlin.Any placeholder. The cross pass types the
@@ -4548,6 +4739,8 @@ int cbm_pipeline_pass_lsp_cross(cbm_pipeline_ctx_t *ctx, const cbm_file_info_t *
             lang, cache[i], source, source_len, files[i].rel_path, def_modules[i],
             &cross_registries, module_def_index, all_defs, def_count, imp_keys, imp_vals, imp_count,
             NULL, NULL, &php_bindings);
+        cbm_pxc_resolve_es_reexports(ctx->gbuf, ctx->project_name, files[i].rel_path,
+                                     lang, cache[i]);
         cbm_pipeline_php_vendor_names_free(&php_bindings);
         cbm_index_mark_done(files[i].rel_path);
         if (!had_error && cache[i]->has_error && ctx->pipeline)
