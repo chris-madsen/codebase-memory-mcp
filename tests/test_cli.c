@@ -12734,6 +12734,11 @@ TEST(cli_generated_guidance_states_executable_call_forms) {
                                         "project: \"<name from list_projects>\", "
                                         "name_pattern: \".*OrderHandler.*\" })`"));
     }
+    ASSERT_NOT_NULL(strstr(docs[1], "not edge pairs"));
+    ASSERT_NOT_NULL(strstr(docs[1], "Do not infer adjacency from hop levels"));
+    ASSERT_NOT_NULL(strstr(docs[1], "RETURN a.qualified_name, b.qualified_name"));
+    ASSERT_NOT_NULL(strstr(docs[1], "RETURN b.qualified_name, c.qualified_name"));
+    ASSERT_NOT_NULL(strstr(docs[1], "unaliased qualified_name projections"));
     PASS();
 }
 
@@ -12763,11 +12768,16 @@ TEST(cli_codex_skill_migrates_every_released_legacy_payload) {
     cbm_cli_set_client_selection_for_testing("codex");
 
     size_t released_count = cbm_cli_released_skill_content_count();
-    bool migrated_all = released_count == 7U;
+    bool migrated_all = released_count == 8U;
     for (size_t i = 0U; migrated_all && i < released_count; i++) {
         const char *released = cbm_cli_released_skill_content_at(i);
         ASSERT_NOT_NULL(released);
-        ASSERT_NULL(strstr(released, "pass its exact qualified names in symbols"));
+        if (i + 1U == released_count) {
+            ASSERT_NOT_NULL(strstr(released, "pass its exact qualified names in symbols"));
+        } else {
+            ASSERT_NULL(strstr(released, "pass its exact qualified names in symbols"));
+        }
+        ASSERT_NULL(strstr(released, "not edge pairs"));
         test_mkdirp(legacy_dir);
         if (!released || write_test_file(legacy_file, released) != 0) {
             migrated_all = false;
