@@ -2101,7 +2101,7 @@ static const char skill_content[] =
     "## Gotchas\n"
     "1. `search_graph(relationship=\"HTTP_CALLS\")` filters nodes by degree — "
     "use `query_graph` with Cypher to see actual edges.\n"
-    "2. `query_graph` has a row ceiling; check total_relation, truncated and next_cursor. "
+    "2. `query_graph` has a 100k row ceiling; check total_relation, truncated and next_cursor. "
     "Use LIMIT only for intentionally bounded queries, not exhaustive claims.\n"
     "3. `trace_path` needs exact names — use `search_graph(name_pattern=...)` first.\n"
     "4. `direction=\"outbound\"` misses cross-service callers — use "
