@@ -13074,12 +13074,14 @@ char *cbm_mcp_index_worker_no_response_failure(const char *args,
         yyjson_mut_obj_add_strcpy(doc, root, "repo_path", repo_path);
     }
     yyjson_doc_free(args_doc);
-    char json[CBM_SZ_16K];
+    /* Allow worst-case JSON escaping of the bounded diagnostic fields, plus
+     * yyjson's writer workspace. Oversized repo_path still fails closed. */
+    char json[CBM_SZ_64K] = {0};
+    yyjson_write_err error = {0};
     bool written = yy_mut_normalize_output_text(doc, root, true) &&
-                   yyjson_mut_write_buf(json, sizeof(json), doc, 0, NULL) > 0;
+                   yyjson_mut_write_buf(json, sizeof(json), doc, 0, &error) > 0 &&
+                   error.code == YYJSON_WRITE_SUCCESS;
     yyjson_mut_doc_free(doc);
-    /* The fields are bounded (hint 1 KiB, log 4 KiB, phase 128 B), so the
-     * plain hint is only the fallback for a pathological repo_path. */
     return cbm_mcp_text_result(written ? json : hint, true);
 }
 
