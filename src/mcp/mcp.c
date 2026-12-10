@@ -604,10 +604,9 @@ static const tool_def_t TOOLS[] = {
      "\"required\":[\"project\"]}"},
 
     {"query_graph",
-     "Read-only Cypher for multi-hop, aggregation, complexity, or cross-service analysis. "
-     "Default: 200 visible rows with "
-     "exact/lower-bound totals and truncation; continue safely with next_cursor. "
-     "graph=missed is a file tree of flagged coverage gaps; absence is not proof of completeness. "
+     "Read-only Cypher: multi-hop, aggregation, complexity, cross-service. "
+     "Exact/lower-bound totals; continue truncation with next_cursor. "
+     "graph=missed: file tree of flagged gaps, not proof of completeness. "
      "Use get_graph_schema(diagnostics=full) for properties.",
      "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\",\"description\":\"Cypher "
      "query\"},\"project\":{\"type\":\"string\"},"
@@ -628,8 +627,8 @@ static const tool_def_t TOOLS[] = {
      "\"required\":[\"query\",\"project\"]}"},
 
     {"trace_path",
-     "Trace callers/callees, data flow, or cross-service paths. Defaults exclude tests and "
-     "resolver evidence. Rows keep qn/hop with explicit totals, relations, and continuations.",
+     "Trace callers/callees, data flow, cross-service paths. Defaults exclude tests/resolver "
+     "evidence. QN/hop rows, explicit totals/relations/continuations.",
      "{\"type\":\"object\",\"properties\":{\"function_name\":{\"type\":\"string\"},\"project\":{"
      "\"type\":\"string\"},\"direction\":{\"type\":\"string\",\"enum\":[\"inbound\",\"outbound\","
      "\"both\"],\"default\":\"both\"},\"depth\":{\"type\":\"integer\",\"default\":3,"
@@ -664,8 +663,8 @@ static const tool_def_t TOOLS[] = {
      "\"required\":[\"function_name\",\"project\"]}"},
 
     {"get_code_snippet",
-     "Read a search_graph symbol. auto bounds source and outlines large containers; full "
-     "restores up to 500 lines. Source/outline pages continue; coverage_note marks gaps.",
+     "Read search_graph symbol. auto bounds source/outlines large containers; full up to 500 "
+     "lines. Page source/outline; coverage_note marks gaps.",
      "{\"type\":\"object\",\"properties\":{\"qualified_name\":{\"type\":\"string\",\"description\":"
      "\"search_graph qn, or short name.\"},\"project\":{"
      "\"type\":\"string\"},\"include_neighbors\":{"
@@ -685,8 +684,8 @@ static const tool_def_t TOOLS[] = {
      "\"required\":[\"qualified_name\",\"project\"]}"},
 
     {"get_file_outline",
-     "Declaration outline of one exact repository-relative file: optional exact label filter, "
-     "source order, exact total/offset/limit paging; file/folder/container nodes excluded.",
+     "Declarations in one exact repo-relative file: optional exact label filter; source order, "
+     "exact total/offset/limit; excludes file/folder/container nodes.",
      "{\"type\":\"object\",\"properties\":{\"project\":{\"type\":\"string\"},"
      "\"file_path\":{\"type\":\"string\",\"description\":\"Exact repository-relative "
      "file path\"},\"labels\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},"
@@ -790,9 +789,9 @@ static const tool_def_t TOOLS[] = {
      "\"project\"]}"},
 
     {"index_status",
-     "Project readiness, counts, root, watch state, coverage gaps, and doc_links (doc-comment "
-     "references: MENTIONS edges, unresolved by reason). diagnostics adds coverage rows; verbose "
-     "adds Git paths. Best-effort only; verify cited paths with check_index_coverage.",
+     "Readiness, counts, root, watch state, coverage gaps, doc_links (doc-comment MENTIONS, "
+     "unresolved by reason). diagnostics: coverage rows; verbose: Git paths. "
+     "Best-effort; verify cited paths with check_index_coverage.",
      "{\"type\":\"object\",\"properties\":{\"project\":{\"type\":\"string\"},"
      "\"verbose\":{\"type\":\"boolean\",\"default\":false,\"description\":\"Add worktree/"
      "shadow Git paths for index-location debugging.\"},"
@@ -804,7 +803,8 @@ static const tool_def_t TOOLS[] = {
      "\"project\"]}"},
 
     {"check_index_coverage",
-     "Best-effort path/scope coverage and freshness; clean is not proof of completeness.",
+     "Best-effort exact-path/scope coverage and freshness; needs paths/scopes. "
+     "Full diagnostics adds raw detail; clean is not proof of completeness.",
      "{\"type\":\"object\",\"properties\":{"
      "\"project\":{\"type\":\"string\"},"
      "\"paths\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"maxItems\":128},"
