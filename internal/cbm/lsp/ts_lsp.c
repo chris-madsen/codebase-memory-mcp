@@ -3279,8 +3279,15 @@ static void resolve_call_at(TSLSPContext *ctx, TSNode call_node) {
         if (owner) {
             const char *target = cbm_scope_lookup_callable(ctx->current_scope, name);
             if (target) {
-                ts_emit_resolved_call_reason_at(ctx, target, "lsp_callable_alias",
-                                                0.95f, name, call_node);
+                /* A module's own const function keeps the established direct
+                 * call strategy; only an actual alias needs the source leaf. */
+                size_t prefix = ctx->module_qn ? strlen(ctx->module_qn) : 0;
+                if (!owner->parent && prefix && strncmp(target, ctx->module_qn, prefix) == 0 &&
+                    target[prefix] == '.' && strcmp(target + prefix + 1, name) == 0)
+                    ts_emit_resolved_call_at(ctx, target, "lsp_ts_local", 0.95f, call_node);
+                else
+                    ts_emit_resolved_call_reason_at(ctx, target, "lsp_callable_alias",
+                                                    0.95f, name, call_node);
             } else {
                 // A lexical binding may be a runtime callback, never a global name match.
                 ts_emit_unresolved_call_at(ctx, name, "local_callable_unresolved", call_node);
@@ -3625,8 +3632,20 @@ static void resolve_jsx_element(TSLSPContext *ctx, TSNode element_node) {
      * symbols.  They may still be callable at runtime, but without a graph
      * node for that lexical value we must fail closed instead of redirecting
      * the tag to a same-named component definition. */
-    if (ts_scope_has_binding(ctx->current_scope, tag_name))
+    if (ts_scope_has_binding(ctx->current_scope, tag_name)) {
+        const char *target = cbm_scope_lookup_callable(ctx->current_scope, tag_name);
+        if (target) {
+            const char *leaf = strrchr(target, '.');
+            if (leaf && strcmp(leaf + 1, tag_name) == 0)
+                ts_emit_resolved_call_at(ctx, target, "lsp_ts_jsx", 0.95f, tag);
+            else
+                ts_emit_resolved_call_reason_at(ctx, target, "lsp_callable_alias", 0.95f,
+                                                tag_name, tag);
+        } else {
+            ts_emit_unresolved_call_at(ctx, tag_name, "local_callable_unresolved", tag);
+        }
         return;
+    }
 
     // Resolve as a free-function/component call.
     if (ctx->module_qn) {
