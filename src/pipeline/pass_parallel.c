@@ -2337,7 +2337,7 @@ const char *cbm_pipeline_route_reg_method(const CBMCall *call, CBMLanguage lang,
     return method;
 }
 
-static const char *find_route_path_in_args(const CBMCall *call, const char **out_handler,
+const char *cbm_pipeline_route_path_in_args(const CBMCall *call, const char **out_handler,
                                            CBMLanguage lang) {
     *out_handler = NULL;
     /* 1. First string arg starting with / */
@@ -2346,7 +2346,7 @@ static const char *find_route_path_in_args(const CBMCall *call, const char **out
         return call->first_string_arg;
     }
     /* 1b. Go ServeMux pattern with a method or host before the path (#2537),
-     * read for Handle / HandleFunc only. MUST match pass_calls.c route_reg_path. */
+     * read for Handle / HandleFunc only. Shared by both passes. */
     const char *mux_path = cbm_pipeline_mux_route_path(call, lang);
     if (mux_path) {
         *out_handler = call->second_arg_name;
@@ -2920,7 +2920,7 @@ static bool emit_service_edge(cbm_gbuf_t *gbuf, const cbm_gbuf_node_t *source,
 
     if (svc == CBM_SVC_ROUTE_REG) {
         const char *handler_ref = NULL;
-        const char *route_path = find_route_path_in_args(call, &handler_ref, lang);
+        const char *route_path = cbm_pipeline_route_path_in_args(call, &handler_ref, lang);
         if (route_path) {
             return emit_route_registration(gbuf, source, call, route_path, handler_ref, module_qn,
                                            registry, main_gbuf, imp_keys, imp_vals, imp_count,
@@ -2989,7 +2989,7 @@ static bool emit_xlang_refused_route(cbm_gbuf_t *gbuf, const cbm_gbuf_node_t *so
         return false;
     }
     const char *handler_ref = NULL;
-    const char *route_path = find_route_path_in_args(call, &handler_ref, lang);
+    const char *route_path = cbm_pipeline_route_path_in_args(call, &handler_ref, lang);
     if (route_path) {
         return emit_route_registration(gbuf, source, call, route_path, handler_ref, module_qn,
                                        registry, main_gbuf, imp_keys, imp_vals, imp_count,
