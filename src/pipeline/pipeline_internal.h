@@ -1917,7 +1917,8 @@ int cbm_pipeline_build_fresh_semantic_manifest(cbm_pipeline_t *p, const char *pr
  *      keep trace totals unknown for unbounded imported-call targets.
  *  28: share URL-argument service inference across sequential and parallel resolution.
  * The unresolved-call coverage threshold remains independent. */
-enum { CBM_SEMANTIC_INDEX_VERSION = 28 };
+/* Route and tRPC service-call semantics changed after v28; invalidate persisted edges. */
+enum { CBM_SEMANTIC_INDEX_VERSION = 29 };
 
 typedef struct {
     cbm_gbuf_t *gbuf;
