@@ -10880,7 +10880,9 @@ static void trace_coverage_match_site(trace_coverage_match_t *match, const char 
      * factory merely because its range overlaps. */
     if (caller_node && caller_node->file_path && strcmp(caller_node->file_path, rel_path) == 0 &&
         (line <= 0 || (line >= caller_node->start_line && line <= caller_node->end_line)) &&
-        ((reason && strcmp(reason, "local_callable_unresolved") == 0) ||
+        ((reason && (strcmp(reason, "local_callable_unresolved") == 0 ||
+                     strcmp(reason, "import_symbol_not_in_registry") == 0 ||
+                     strcmp(reason, "module_symbol_not_in_registry") == 0)) ||
          trace_coverage_may_target_project(match, leaf))) {
         match->unresolved_out = true;
     }

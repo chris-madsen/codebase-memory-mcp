@@ -3320,9 +3320,9 @@ static void resolve_call_at(TSLSPContext *ctx, TSNode call_node) {
                                              call_node);
                     return;
                 }
-                // Fall through to qualified_name fallback.
-                const char *qn = cbm_arena_sprintf(ctx->arena, "%s.%s", mqn, member);
-                ts_emit_unresolved_call_at(ctx, qn, "import_symbol_not_in_registry", call_node);
+                // Keep the source spelling for the exact call-site join. The
+                // project pass resolves imports by their local binding.
+                ts_emit_unresolved_call_at(ctx, name, "import_symbol_not_in_registry", call_node);
                 return;
             }
         }

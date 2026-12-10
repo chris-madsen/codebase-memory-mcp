@@ -11050,6 +11050,26 @@ TEST(tool_trace_path_marks_unresolved_call_totals_unknown) {
     ASSERT_NOT_NULL(strstr(txt, "\"callees_total_relation\":\"eq\""));
     free(txt);
     free(out);
+
+    /* An unresolved import may be a re-export of an arbitrarily named
+     * definition. Its local leaf and a heuristic candidate do not bound the
+     * actual target. Do not claim exact incoming OR outgoing totals. */
+    row.detail = "[{\"caller\":\"unresolved-trace.service.run\","
+                 "\"leaf\":\"publicAlias\",\"line\":3,"
+                 "\"reason\":\"import_symbol_not_in_registry\"}]";
+    ASSERT_EQ(cbm_store_coverage_replace_ex(st, proj, &row, 1, &meta), CBM_STORE_OK);
+    out = cbm_mcp_handle_tool(
+        srv, "trace_path",
+        "{\"project\":\"unresolved-trace\",\"function_name\":\"run\","
+        "\"direction\":\"outbound\",\"format\":\"json\"}");
+    ASSERT(response_contains_json_fragment(out, "\"callees_total_relation\":\"unknown\""));
+    free(out);
+    out = cbm_mcp_handle_tool(
+        srv, "trace_path",
+        "{\"project\":\"unresolved-trace\",\"function_name\":\"unresolved-trace.other.buscar\","
+        "\"direction\":\"inbound\",\"format\":\"json\"}");
+    ASSERT(response_contains_json_fragment(out, "\"callers_total_relation\":\"unknown\""));
+    free(out);
     cbm_mcp_server_free(srv);
     PASS();
 }
