@@ -720,11 +720,14 @@ static TSNode find_cpp_template_inner_node(TSNode node, CBMLanguage lang) {
     return null_node;
 }
 
-// Try arrow_function name via parent variable_declarator (top-level resolution)
+// Try JS/TS bound callable name via parent variable_declarator (top-level resolution)
 // or object-literal property (`pair` key) — the latter covers factory functions
 // that return an object of arrow methods (the Zustand actions-slice pattern, #341).
-static TSNode resolve_toplevel_arrow_name(TSNode node, const char *kind) {
-    if (strcmp(kind, "arrow_function") != 0) {
+static TSNode resolve_toplevel_arrow_name(TSNode node, const char *kind, CBMLanguage lang) {
+    bool js_ts = lang == CBM_LANG_JAVASCRIPT || lang == CBM_LANG_TYPESCRIPT ||
+                 lang == CBM_LANG_TSX;
+    if (strcmp(kind, "arrow_function") != 0 &&
+        !(js_ts && strcmp(kind, "function_expression") == 0)) {
         TSNode null_node = {0};
         return null_node;
     }
@@ -1294,7 +1297,7 @@ TSNode cbm_resolve_func_name(TSNode node, CBMLanguage lang) {
         }
 
         {
-            TSNode r = resolve_toplevel_arrow_name(node, kind);
+            TSNode r = resolve_toplevel_arrow_name(node, kind, lang);
             if (!ts_node_is_null(r)) {
                 return r;
             }

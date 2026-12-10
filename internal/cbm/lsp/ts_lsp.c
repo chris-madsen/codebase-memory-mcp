@@ -2671,8 +2671,33 @@ static void bind_variable_declarator(TSLSPContext *ctx, TSNode decl) {
 
     if (node_kind_is(name, "identifier")) {
         char *nm = node_text(ctx, name);
-        if (nm)
-            cbm_scope_bind(ctx->current_scope, nm, bound);
+        if (nm) {
+            const char *callable = NULL;
+            TSNode declaration = ts_node_parent(decl);
+            TSNode keyword = ts_node_child(declaration, 0);
+            if (node_kind_is(keyword, "const") &&
+                (node_kind_is(value, "arrow_function") ||
+                 node_kind_is(value, "function_expression"))) {
+                const char *qn = cbm_arena_sprintf(ctx->arena, "%s.%s", ctx->module_qn, nm);
+                const CBMRegisteredFunc *target =
+                    qn ? cbm_registry_lookup_func(ctx->registry, qn) : NULL;
+                if (target && !(target->flags & (CBM_FUNC_FLAG_OVERLOAD |
+                                                 CBM_FUNC_FLAG_AMBIGUOUS_BINDING)))
+                    callable = target->qualified_name;
+            } else if (node_kind_is(keyword, "const") && node_kind_is(value, "identifier")) {
+                char *rhs = node_text(ctx, value);
+                callable = cbm_scope_lookup_callable(ctx->current_scope, rhs);
+                if (!callable && rhs && !ts_scope_has_binding(ctx->current_scope, rhs)) {
+                    const CBMRegisteredFunc *target = ts_exact_same_module_function(ctx, rhs);
+                    if (!target)
+                        target = ts_exact_imported_function(ctx, rhs);
+                    if (target && !(target->flags & (CBM_FUNC_FLAG_OVERLOAD |
+                                                     CBM_FUNC_FLAG_AMBIGUOUS_BINDING)))
+                        callable = target->qualified_name;
+                }
+            }
+            cbm_scope_bind_callable(ctx->current_scope, nm, bound, callable);
+        }
     } else if (node_kind_is(name, "object_pattern")) {
         // Destructure object: `const { a, b } = obj` — bind a and b to obj.a and obj.b types.
         uint32_t nc = ts_node_named_child_count(name);
@@ -2727,6 +2752,12 @@ static void bind_variable_declarator(TSLSPContext *ctx, TSNode decl) {
 // variations: tries `pattern`, `name`, then falls back to first named child of the param.
 static void bind_parameter(TSLSPContext *ctx, TSNode param) {
     const char *pk = ts_node_type(param);
+    if (strcmp(pk, "identifier") == 0) {
+        char *name = node_text(ctx, param);
+        if (name)
+            cbm_scope_bind(ctx->current_scope, name, cbm_type_unknown());
+        return;
+    }
     if (strcmp(pk, "required_parameter") != 0 && strcmp(pk, "optional_parameter") != 0 &&
         strcmp(pk, "tuple_parameter") != 0 && strcmp(pk, "optional_tuple_parameter") != 0)
         return;
@@ -3055,8 +3086,18 @@ static void resolve_call_at(TSLSPContext *ctx, TSNode call_node) {
         char *name = node_text(ctx, fn);
         if (!name)
             return;
-        if (ts_scope_has_binding(ctx->current_scope, name))
+        const CBMScope *owner = ts_scope_binding_owner(ctx->current_scope, name);
+        if (owner) {
+            const char *target = cbm_scope_lookup_callable(ctx->current_scope, name);
+            if (target) {
+                ts_emit_resolved_call_reason_at(ctx, target, "lsp_callable_alias",
+                                                0.95f, name, call_node);
+            } else if (owner->parent) {
+                // A local binding may be a runtime callback, never a global name match.
+                ts_emit_unresolved_call_at(ctx, name, "local_callable_unresolved", call_node);
+            }
             return;
+        }
 
         // Module-local function: ordered argument types first, then arity.
         if (ctx->module_qn) {
@@ -3763,6 +3804,10 @@ static void process_node(TSLSPContext *ctx, TSNode node) {
             uint32_t nc = ts_node_named_child_count(params);
             for (uint32_t i = 0; i < nc; i++)
                 bind_parameter(ctx, ts_node_named_child(params, i));
+        } else {
+            TSNode param = ts_node_child_by_field_name(node, "parameter", TS_LSP_FIELD_LEN("parameter"));
+            if (!ts_node_is_null(param))
+                bind_parameter(ctx, param);
         }
         TSNode body = ts_node_child_by_field_name(node, "body", TS_LSP_FIELD_LEN("body"));
         if (!ts_node_is_null(body)) {
@@ -3888,6 +3933,12 @@ static void process_function_body(TSLSPContext *ctx, TSNode func_node, const cha
         }
     }
 
+    if (ts_node_is_null(params)) {
+        TSNode param =
+            ts_node_child_by_field_name(func_node, "parameter", TS_LSP_FIELD_LEN("parameter"));
+        if (!ts_node_is_null(param))
+            bind_parameter(ctx, param);
+    }
     TSNode body = ts_node_child_by_field_name(func_node, "body", TS_LSP_FIELD_LEN("body"));
     if (!ts_node_is_null(body)) {
         // statement_block: walk every child statement. Expression body (concise
@@ -3923,7 +3974,8 @@ static void process_top_level_variable_arrows(TSLSPContext *ctx, TSNode declarat
 
         TSNode name = ts_node_child_by_field_name(declarator, "name", TS_LSP_FIELD_LEN("name"));
         TSNode value = ts_node_child_by_field_name(declarator, "value", TS_LSP_FIELD_LEN("value"));
-        if (!node_kind_is(name, "identifier") || !node_kind_is(value, "arrow_function"))
+        if (!node_kind_is(name, "identifier") ||
+            (!node_kind_is(value, "arrow_function") && !node_kind_is(value, "function_expression")))
             continue;
 
         char *function_name = node_text(ctx, name);

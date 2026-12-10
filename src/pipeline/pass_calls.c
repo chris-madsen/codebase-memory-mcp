@@ -1178,7 +1178,8 @@ static int resolve_single_call(cbm_pipeline_ctx_t *ctx, CBMCall *call, const CBM
      * invocation target. Textual registry/service fallbacks would bind an
      * unresolved primitive expression such as `int + int` to an unrelated
      * project `operator+`, fabricating a CALLS edge. */
-    if (call->requires_lsp_resolution) {
+    if (call->requires_lsp_resolution ||
+        cbm_pipeline_lsp_local_callable_unresolved(lsp_index, lsp_calls, call)) {
         return 0;
     }
 

@@ -684,6 +684,31 @@ TEST(tslsp_diag_unknown_call_emits_unresolved) {
     PASS();
 }
 
+TEST(tslsp_local_callable_alias_and_unknown_callback) {
+    CBMFileResult *r = extract_ts(
+        "function target() { return 42; }\n"
+        "function alias() { const proc = target; return proc(); }\n"
+        "function unknown(cb: () => number) { return cb(); }\n"
+        "function mutable(cb: () => number) { let fn = target; fn = cb; return fn(); }\n"
+        "function shadow(target: () => number) { const proc = target; return proc(); }\n");
+    ASSERT_NOT_NULL(r);
+    ASSERT_GTE(require_resolved(r, ".alias", ".target"), 0);
+    ASSERT_EQ(find_resolved(r, ".shadow", ".target"), -1);
+    ASSERT_EQ(find_resolved(r, ".mutable", ".target"), -1);
+    int unknown = 0;
+    for (int i = 0; i < r->resolved_calls.count; i++) {
+        const CBMResolvedCall *rc = &r->resolved_calls.items[i];
+        if (rc->reason && strcmp(rc->reason, "local_callable_unresolved") == 0) {
+            ASSERT_EQ(rc->confidence, 0.0f);
+            ASSERT_GT(rc->site_end_byte, rc->site_start_byte);
+            unknown++;
+        }
+    }
+    ASSERT_GTE(unknown, 3);
+    cbm_free_result(r);
+    PASS();
+}
+
 /* ── Category 26: crash safety ─────────────────────────────────────────────── */
 
 TEST(tslsp_nocrash_unclosed_string) {
@@ -5327,6 +5352,7 @@ SUITE(ts_lsp) {
 
     /* Category 25: diagnostics */
     RUN_TEST(tslsp_diag_unknown_call_emits_unresolved);
+    RUN_TEST(tslsp_local_callable_alias_and_unknown_callback);
 
     /* Category 26: crash safety */
     RUN_TEST(tslsp_nocrash_unclosed_string);
