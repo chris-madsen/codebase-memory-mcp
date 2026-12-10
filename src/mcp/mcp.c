@@ -13037,10 +13037,20 @@ int cbm_index_restart_cap_for_testing(void) {
 
 char *cbm_mcp_index_worker_no_response_failure(const char *args,
                                                const cbm_index_worker_result_t *worker_result) {
-    const char *phase =
-        worker_result && worker_result->last_phase[0] ? worker_result->last_phase : "unknown";
-    const char *log =
-        worker_result && worker_result->worker_log[0] ? worker_result->worker_log : "unavailable";
+    /* Keep bounded, terminated diagnostic strings even for absent or incomplete
+     * worker receipts. GCC 16's fortified snprintf also sees non-null buffers. */
+    char phase[sizeof(worker_result->last_phase)] = "unknown";
+    char log[sizeof(worker_result->worker_log)] = "unavailable";
+    if (worker_result != NULL) {
+        if (worker_result->last_phase[0]) {
+            memcpy(phase, worker_result->last_phase, sizeof(phase) - 1);
+            phase[sizeof(phase) - 1] = '\0';
+        }
+        if (worker_result->worker_log[0]) {
+            memcpy(log, worker_result->worker_log, sizeof(log) - 1);
+            log[sizeof(log) - 1] = '\0';
+        }
+    }
     /* Borrow repo_path from a parsed view and write into a stack buffer: no
      * raw heap strings to hand back (memory-core ratchet). */
     yyjson_doc *args_doc = args ? yyjson_read(args, strlen(args), 0) : NULL;

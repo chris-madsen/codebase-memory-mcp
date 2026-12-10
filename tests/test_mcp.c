@@ -24924,6 +24924,22 @@ TEST(index_supervisor_clean_exit_without_response_response_issue1300) {
     ASSERT_TRUE(response_contains_json_fragment(response, "\"last_phase\":\"unknown\""));
     ASSERT_TRUE(response_contains_json_fragment(response, "\"worker_log\":\"unavailable\""));
     free(response);
+
+    response = cbm_mcp_index_worker_no_response_failure(NULL, NULL);
+    ASSERT_NOT_NULL(response);
+    ASSERT_TRUE(response_contains_json_fragment(response, "\"last_phase\":\"unknown\""));
+    ASSERT_TRUE(response_contains_json_fragment(response, "\"worker_log\":\"unavailable\""));
+    free(response);
+
+    /* A damaged receipt need not contain a terminator. Keep diagnostics bounded. */
+    memset(result.last_phase, 'p', sizeof(result.last_phase));
+    memset(result.worker_log, 'l', sizeof(result.worker_log));
+    response = cbm_mcp_index_worker_no_response_failure(NULL, &result);
+    ASSERT_NOT_NULL(response);
+    ASSERT_TRUE(response_contains_json_fragment(response, "\"reason\":\"no_response\""));
+    ASSERT_TRUE(response_contains_json_fragment(response, "\"last_phase\":\"pppp"));
+    ASSERT_TRUE(response_contains_json_fragment(response, "\"worker_log\":\"llll"));
+    free(response);
     PASS();
 }
 
