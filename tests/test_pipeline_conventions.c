@@ -664,8 +664,59 @@ TEST(pipeline_conventions_trpc_factory_parallel) {
     return pc_trpc_factory_route_case(true);
 }
 
+/* Flask's documented rule/view_func keywords must resolve identically
+ * through both resolver widths, including the handler binding. */
+static int pc_keyword_route_case(bool parallel) {
+    pc_env_t env;
+    pc_fixture_t f = {0};
+    bool setup = pc_env_begin(&env, parallel) && pc_fixture_open(&f, parallel);
+    bool written = setup && pc_source_write(&f, "server.py",
+        "from flask import Flask\n"
+        "def handler():\n"
+        "    return 'ok'\n"
+        "def mount():\n"
+        "    app = Flask(__name__)\n"
+        "    app.add_url_rule(rule='/audit/keyword', view_func=handler)\n"
+        "    return app\n");
+    bool ran = written && pc_run(&f, CBM_MODE_FULL, false, 0, NULL, NULL, NULL) == 0;
+    cbm_store_t *store = ran ? cbm_store_open_path_query(f.db) : NULL;
+    cbm_node_t mount = {0}, route = {0}, handler = {0};
+    bool has_route = store &&
+        pc_node(store, PC_PROJECT ".server.mount", "mount", "server.py", NULL, &mount) &&
+        pc_node(store, PC_PROJECT ".server.handler", "handler", "server.py", NULL, &handler) &&
+        pc_node(store, "__route__ANY__/audit/keyword", "/audit/keyword", "", NULL, &route) &&
+        pc_call(store, mount.id, route.id);
+    cbm_edge_t *edges = NULL;
+    int count = 0;
+    bool handles = false;
+    if (has_route && cbm_store_find_edges_by_source_type(store, handler.id, "HANDLES", &edges,
+                                                         &count) == CBM_STORE_OK) {
+        for (int i = 0; i < count; i++)
+            handles |= edges[i].target_id == route.id;
+    }
+    printf("  [keyword route %s] CALLS=%d HANDLES=%d\n",
+           parallel ? "parallel" : "sequential", has_route, handles);
+    cbm_store_free_edges(edges, count);
+    cbm_node_free_fields(&mount);
+    cbm_node_free_fields(&route);
+    cbm_node_free_fields(&handler);
+    if (store) cbm_store_close(store);
+    bool cleanup = pc_close(&f, &env);
+    ASSERT_TRUE(setup); ASSERT_TRUE(written); ASSERT_TRUE(ran);
+    ASSERT_TRUE(has_route); ASSERT_TRUE(handles); ASSERT_TRUE(cleanup);
+    PASS();
+}
+TEST(pipeline_conventions_keyword_route_sequential) {
+    return pc_keyword_route_case(false);
+}
+TEST(pipeline_conventions_keyword_route_parallel) {
+    return pc_keyword_route_case(true);
+}
+
 SUITE(pipeline_conventions) {
     pc_init_status = cbm_init();
+    RUN_TEST(pipeline_conventions_keyword_route_sequential);
+    RUN_TEST(pipeline_conventions_keyword_route_parallel);
     RUN_TEST(pipeline_conventions_trpc_factory_sequential);
     RUN_TEST(pipeline_conventions_trpc_factory_parallel);
     RUN_TEST(pipeline_conventions_serial_roles_qns_and_calls);

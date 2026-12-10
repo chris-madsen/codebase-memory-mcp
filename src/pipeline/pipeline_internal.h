@@ -884,6 +884,9 @@ void cbm_pipeline_detect_url_in_args(cbm_gbuf_t *gbuf, const cbm_gbuf_node_t *so
  * argument that is no such pattern (a plain "/v1/x" included). The one reader
  * of that grammar behind both passes (pass_parallel.c). */
 const char *cbm_pipeline_mux_route_path(const CBMCall *call, CBMLanguage lang);
+/* Shared route path and handler extraction, including named arguments. */
+const char *cbm_pipeline_route_path_in_args(const CBMCall *call, const char **out_handler,
+                                             CBMLanguage lang);
 
 /* The method of a route registration's Route: the verb its callee names
  * (`router.GET`), else the method its Go ServeMux pattern names
@@ -1917,7 +1920,8 @@ int cbm_pipeline_build_fresh_semantic_manifest(cbm_pipeline_t *p, const char *pr
  *      keep trace totals unknown for unbounded imported-call targets.
  *  28: share URL-argument service inference across sequential and parallel resolution.
  * The unresolved-call coverage threshold remains independent. */
-enum { CBM_SEMANTIC_INDEX_VERSION = 28 };
+/* v29: route/tRPC migration (#17); v30: shared keyword route resolution. */
+enum { CBM_SEMANTIC_INDEX_VERSION = 30 };
 
 typedef struct {
     cbm_gbuf_t *gbuf;
