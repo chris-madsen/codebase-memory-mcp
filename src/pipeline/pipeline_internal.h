@@ -872,6 +872,11 @@ bool cbm_pipeline_http_client_call_url(const cbm_gbuf_t *gbuf, const char *proje
  * behind both passes' HTTP_CALLS / ASYNC_CALLS props (pass_parallel.c). */
 void cbm_pipeline_close_call_props(char *props, int n, const CBMCall *call, bool with_line);
 
+/* Shared fallback for wrapper calls carrying URL arguments. Explicit HTTP
+ * edges take precedence; asynchronous topics and client navigation are excluded. */
+void cbm_pipeline_detect_url_in_args(cbm_gbuf_t *gbuf, const cbm_gbuf_node_t *source,
+                                     const CBMCall *call, cbm_svc_kind_t svc, CBMLanguage lang);
+
 /* Go 1.22 ServeMux registrations may name a method and a host before the path
  * ("POST /v1/x", "GET api.example.com/v1/x", #2537). For a Go `Handle` /
  * `HandleFunc` call, the path inside its first argument; NULL for any other
@@ -1910,8 +1915,9 @@ int cbm_pipeline_build_fresh_semantic_manifest(cbm_pipeline_t *p, const char *pr
  *  26: distinguish local JS/TS callable definitions and unresolved aliases.
  *  27: reconcile renamed TS imports with exact source call-site coverage;
  *      keep trace totals unknown for unbounded imported-call targets.
+ *  28: share URL-argument service inference across sequential and parallel resolution.
  * The unresolved-call coverage threshold remains independent. */
-enum { CBM_SEMANTIC_INDEX_VERSION = 27 };
+enum { CBM_SEMANTIC_INDEX_VERSION = 28 };
 
 typedef struct {
     cbm_gbuf_t *gbuf;
