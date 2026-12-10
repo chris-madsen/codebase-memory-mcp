@@ -599,7 +599,7 @@ static const char *route_reg_path(const CBMCall *call, CBMLanguage lang) {
     if (!arg) {
         return NULL;
     }
-    if (arg[0] == '/') {
+    if (arg[0] == '/' && !cbm_service_pattern_is_comment_text(arg)) {
         return arg;
     }
     return cbm_pipeline_mux_route_path(call, lang);
@@ -867,6 +867,11 @@ static bool emit_classified_edge(cbm_pipeline_ctx_t *ctx, const CBMCall *call,
         target && res->qualified_name && strcmp(target->qualified_name, res->qualified_name) == 0
             ? ctx->project_name
             : NULL);
+    /* Mirror parallel: a resolved project `get`/`post` name does not erase
+     * a genuine route registration on the receiver (app.get('/x')). */
+    if (svc == CBM_SVC_NONE && cbm_service_pattern_route_method(call->callee_name) != NULL) {
+        svc = CBM_SVC_ROUTE_REG;
+    }
     if (svc == CBM_SVC_ROUTE_REG && route_reg_path(call, lang) != NULL) {
         return handle_route_registration(ctx, call, source, module_qn, imp_keys, imp_vals,
                                          imp_count, route_mount, lang);

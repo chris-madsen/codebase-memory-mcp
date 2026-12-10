@@ -541,7 +541,7 @@ static const lib_pattern_t trpc_libraries[] = {
     {"@trpc/server", CBM_SVC_TRPC, NULL},
     {"@trpc/client", CBM_SVC_TRPC, NULL},
     {"@trpc/react-query", CBM_SVC_TRPC, NULL},
-    {"createTRPCRouter", CBM_SVC_TRPC, NULL},
+    /* Server-side createTRPCRouter() is a constructor, not a client procedure. */
     {"createTRPCProxyClient", CBM_SVC_TRPC, NULL},
 
     {NULL, CBM_SVC_NONE, NULL},
