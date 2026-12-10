@@ -24944,6 +24944,31 @@ TEST(index_supervisor_clean_exit_without_response_response_issue1300) {
     ASSERT_TRUE(response_contains_json_fragment(response, "\"last_phase\":\"unknown\""));
     ASSERT_TRUE(response_contains_json_fragment(response, "\"worker_log\":\"unavailable\""));
     free(response);
+
+    response = cbm_mcp_index_worker_no_response_failure(NULL, NULL);
+    ASSERT_NOT_NULL(response);
+    ASSERT_TRUE(response_contains_json_fragment(response, "\"last_phase\":\"unknown\""));
+    ASSERT_TRUE(response_contains_json_fragment(response, "\"worker_log\":\"unavailable\""));
+    free(response);
+
+    /* A damaged receipt need not contain a terminator. Keep diagnostics bounded. */
+    memset(result.last_phase, 'p', sizeof(result.last_phase));
+    memset(result.worker_log, 'l', sizeof(result.worker_log));
+    response = cbm_mcp_index_worker_no_response_failure(NULL, &result);
+    ASSERT_NOT_NULL(response);
+    yyjson_doc *envelope = yyjson_read(response, strlen(response), 0);
+    yyjson_val *structured = yyjson_obj_get(yyjson_doc_get_root(envelope), "structuredContent");
+    yyjson_val *phase = yyjson_obj_get(structured, "last_phase");
+    yyjson_val *log = yyjson_obj_get(structured, "worker_log");
+    bool valid = yyjson_equals_str(yyjson_obj_get(structured, "reason"), "no_response") &&
+                 yyjson_get_len(phase) == sizeof(result.last_phase) - 1 &&
+                 yyjson_get_len(log) == sizeof(result.worker_log) - 1;
+    if (!valid) {
+        fprintf(stderr, "Unexpected bounded failure envelope: %.240s\n", response);
+    }
+    yyjson_doc_free(envelope);
+    free(response);
+    ASSERT_TRUE(valid);
     PASS();
 }
 
