@@ -5661,6 +5661,14 @@ TEST(cli_skill_files_content) {
     ASSERT(strstr(sk[0].content, "search_graph") != NULL);
     ASSERT(strstr(sk[0].content, "get_graph_schema") != NULL);
 
+    /* Hook-provided identity avoids redundant discovery, not evidence checks. */
+    ASSERT(strstr(sk[0].content, "Reuse the current native hook") != NULL);
+    ASSERT(strstr(sk[0].content, "pass its exact qualified names in symbols") != NULL);
+    ASSERT(strstr(sk[0].content, "project identity is unknown or ambiguous") != NULL);
+    ASSERT(strstr(sk[0].content, "required freshness/generation is not established") != NULL);
+    ASSERT(strstr(sk[0].content, "All required coverage and source checks still apply.") != NULL);
+    ASSERT(strstr(sk[0].content, "Every tier:** after candidate paths are known") != NULL);
+
     /* Tracing capabilities */
     ASSERT(strstr(sk[0].content, "trace_path") != NULL);
     ASSERT(strstr(sk[0].content, "direction") != NULL);
@@ -12755,9 +12763,11 @@ TEST(cli_codex_skill_migrates_every_released_legacy_payload) {
     cbm_cli_set_client_selection_for_testing("codex");
 
     size_t released_count = cbm_cli_released_skill_content_count();
-    bool migrated_all = released_count == 6U;
+    bool migrated_all = released_count == 7U;
     for (size_t i = 0U; migrated_all && i < released_count; i++) {
         const char *released = cbm_cli_released_skill_content_at(i);
+        ASSERT_NOT_NULL(released);
+        ASSERT_NULL(strstr(released, "pass its exact qualified names in symbols"));
         test_mkdirp(legacy_dir);
         if (!released || write_test_file(legacy_file, released) != 0) {
             migrated_all = false;
@@ -13822,6 +13832,13 @@ TEST(cli_hook_session_resolves_custom_named_index_by_root_path) {
     char *output = cbm_hook_augment_lifecycle_json(input);
     bool matched = output && strstr(output, "custom-hook-project") && strstr(output, "is indexed");
     bool session_no_cli = output && !strstr(output, "codebase-memory-mcp cli <tool>");
+    bool scoped_coverage = output && strstr(output, "all evidence paths") &&
+                           strstr(output, "exact QNs") && strstr(output, "in symbols") &&
+                           strstr(output, "Omit symbols for full-file diagnostics") &&
+                           strstr(output, "relevant scopes") &&
+                           strstr(output, "not proof of completeness") &&
+                           strstr(output, "trace_path for calls") &&
+                           !strstr(output, "then trace_path");
     free(output);
     snprintf(input, sizeof(input), "{\"hook_event_name\":\"SubagentStart\",\"cwd\":\"%s\"}",
              nested);
@@ -13836,6 +13853,8 @@ TEST(cli_hook_session_resolves_custom_named_index_by_root_path) {
         FAIL("SessionStart must resolve explicit index names from canonical root_path");
     if (!session_no_cli || !subagent_cli)
         FAIL("Only indexed SubagentStart context must carry the CLI fallback hint");
+    if (!scoped_coverage)
+        FAIL("Indexed context must preserve coverage scope and task-directed tool selection");
     PASS();
 }
 
@@ -16822,6 +16841,11 @@ TEST(cli_hook_augment_hermes_dialect_contract) {
     yyjson_val *context = yyjson_obj_get(root, "context");
     ASSERT(context && yyjson_is_str(context));
     ASSERT(strstr(yyjson_get_str(context), "search_graph") != NULL);
+    ASSERT(strstr(yyjson_get_str(context), "exact QNs in symbols") != NULL);
+    ASSERT(strstr(yyjson_get_str(context), "Omit symbols for full-file diagnostics") != NULL);
+    ASSERT(strstr(yyjson_get_str(context), "relevant scopes") != NULL);
+    ASSERT(strstr(yyjson_get_str(context), "not proof of completeness") != NULL);
+    ASSERT(strstr(yyjson_get_str(context), "trace_path for calls") != NULL);
     ASSERT_EQ(yyjson_obj_size(root), 1U);
     ASSERT_NULL(yyjson_obj_get(root, "additionalContext"));
     ASSERT_NULL(yyjson_obj_get(root, "hookSpecificOutput"));

@@ -29,6 +29,7 @@
 #include "pipeline/pipeline_internal.h"
 #include "graph_buffer/graph_buffer.h"
 #include "store/store.h"
+#include "sqlite3.h"
 #include "foundation/compat.h"
 #include "foundation/log.h"
 
@@ -883,6 +884,106 @@ TEST(importance_distinct_file_count_is_linear_in_group_size) {
     PASS();
 }
 
+/* The node join can hide stale FTS documents, but BM25 still counts them.
+ * Require the actual closure route and compare its ranked corpus to a cold
+ * index of exactly the same checkout. No network or external corpus. */
+TEST(importance_closure_delta_bm25_matches_full) {
+    char *tmp = th_mktempdir("cbm_bm25_src");
+    ASSERT_NOT_NULL(tmp);
+    char root[512];
+    snprintf(root, sizeof(root), "%s", tmp);
+    tmp = th_mktempdir("cbm_bm25_db");
+    ASSERT_NOT_NULL(tmp);
+    char dbdir[512], warm[600], cold[600];
+    snprintf(dbdir, sizeof(dbdir), "%s", tmp);
+    snprintf(warm, sizeof(warm), "%s/warm.db", dbdir);
+    snprintf(cold, sizeof(cold), "%s/cold.db", dbdir);
+    ASSERT_EQ(imp_write_hot_fixture(root, 25, ""), 0);
+    cbm_pipeline_t *p = cbm_pipeline_new(root, warm, CBM_MODE_FULL);
+    ASSERT_NOT_NULL(p);
+    ASSERT_EQ(cbm_pipeline_run(p), 0);
+    cbm_pipeline_free(p);
+
+    ASSERT_EQ(imp_write_hot_fixture(root, 25, "# changed\n"), 0);
+    p = cbm_pipeline_new(root, warm, CBM_MODE_FULL);
+    ASSERT_NOT_NULL(p);
+    ASSERT_EQ(cbm_pipeline_run(p), 0);
+    cbm_pipeline_free(p);
+    ASSERT_EQ(cbm_pipeline_incremental_test_last_route(), CBM_INCREMENTAL_ROUTE_CLOSURE_REPAIR);
+
+    p = cbm_pipeline_new(root, cold, CBM_MODE_FULL);
+    ASSERT_NOT_NULL(p);
+    ASSERT_EQ(cbm_pipeline_run(p), 0);
+    cbm_pipeline_free(p);
+    cbm_store_t *ws = cbm_store_open_path(warm), *cs = cbm_store_open_path(cold);
+    ASSERT_NOT_NULL(ws);
+    ASSERT_NOT_NULL(cs);
+    const char *sql = "SELECT n.qualified_name, bm25(nodes_fts, 1, 1, 1, 1, 0.3)"
+                      " FROM nodes_fts JOIN nodes n ON n.id=nodes_fts.rowid"
+                      " WHERE nodes_fts MATCH 'helper' ORDER BY n.qualified_name";
+    sqlite3_stmt *w = NULL, *c = NULL;
+    ASSERT_EQ(sqlite3_prepare_v2(cbm_store_get_db(ws), sql, -1, &w, NULL), SQLITE_OK);
+    ASSERT_EQ(sqlite3_prepare_v2(cbm_store_get_db(cs), sql, -1, &c, NULL), SQLITE_OK);
+    int matched = 0, rc;
+    bool same = true;
+    while ((rc = sqlite3_step(w)) == SQLITE_ROW) {
+        if (sqlite3_step(c) != SQLITE_ROW) {
+            same = false;
+            break;
+        }
+        const char *wn = (const char *)sqlite3_column_text(w, 0);
+        const char *cn = (const char *)sqlite3_column_text(c, 0);
+        double wb = sqlite3_column_double(w, 1), cb = sqlite3_column_double(c, 1);
+        if (!wn || !cn || strcmp(wn, cn) != 0 || fabs(wb - cb) > 1e-12) {
+            printf("    BM25 warm=%.16g cold=%.16g\n", wb, cb);
+            same = false;
+        }
+        matched++;
+    }
+    same = same && rc == SQLITE_DONE && sqlite3_step(c) == SQLITE_DONE;
+    sqlite3_finalize(w);
+    sqlite3_finalize(c);
+    sqlite3_stmt *ghost = NULL;
+    ASSERT_EQ(sqlite3_prepare_v2(cbm_store_get_db(ws),
+                  "SELECT COUNT(*) FROM nodes_fts_docsize f"
+                  " LEFT JOIN nodes n ON n.id=f.id WHERE n.id IS NULL",
+                  -1, &ghost, NULL), SQLITE_OK);
+    ASSERT_EQ(sqlite3_step(ghost), SQLITE_ROW);
+    int ghosts = sqlite3_column_int(ghost, 0);
+    sqlite3_finalize(ghost);
+    ASSERT_GT(matched, 0);
+    ASSERT_EQ(ghosts, 0);
+    ASSERT_TRUE(same);
+
+    /* A pre-fix cache can retain ghost statistics through a no-op. Simulate
+     * such a generation without modifying any indexed source bytes. */
+    ASSERT_EQ(sqlite3_exec(cbm_store_get_db(ws),
+                  "INSERT INTO nodes_fts(rowid,name) VALUES(999999,'helper');"
+                  "UPDATE index_coverage_meta SET coverage_version=24;",
+                  NULL, NULL, NULL), SQLITE_OK);
+    cbm_store_close(ws);
+    cbm_store_close(cs);
+    p = cbm_pipeline_new(root, warm, CBM_MODE_FULL);
+    ASSERT_NOT_NULL(p);
+    ASSERT_EQ(cbm_pipeline_run(p), 0);
+    cbm_pipeline_free(p);
+    ASSERT_EQ(cbm_pipeline_incremental_test_last_route(), CBM_INCREMENTAL_ROUTE_FORCED_FULL);
+    ws = cbm_store_open_path(warm);
+    ASSERT_NOT_NULL(ws);
+    ghost = NULL;
+    ASSERT_EQ(sqlite3_prepare_v2(cbm_store_get_db(ws),
+                  "SELECT COUNT(*) FROM nodes_fts_docsize f"
+                  " LEFT JOIN nodes n ON n.id=f.id WHERE n.id IS NULL",
+                  -1, &ghost, NULL), SQLITE_OK);
+    ASSERT_EQ(sqlite3_step(ghost), SQLITE_ROW);
+    ASSERT_EQ(sqlite3_column_int(ghost, 0), 0);
+    sqlite3_finalize(ghost);
+    cbm_store_close(ws);
+    th_rmtree(root);
+    th_rmtree(dbdir);
+    PASS();
+}
+
 /* ── Suite ────────────────────────────────────────────────────────────── */
 
 SUITE(importance) {
@@ -905,6 +1006,7 @@ SUITE(importance) {
     /* Closure-delta route — the store-level recompute. */
     RUN_TEST(importance_closure_delta_keeps_referenced_symbol_sane);
     RUN_TEST(importance_full_and_incremental_converge_on_same_scores);
+    RUN_TEST(importance_closure_delta_bm25_matches_full);
 
     /* Cost shape. */
     RUN_TEST(importance_distinct_file_count_is_linear_in_group_size);
