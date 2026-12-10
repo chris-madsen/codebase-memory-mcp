@@ -45,6 +45,7 @@ enum {
 #define CYP_ANON_HEAD_VAR "_n0"
 
 #include <ctype.h>
+#include <errno.h>
 #include <limits.h> // INT_MAX
 #include "foundation/compat_regex.h"
 #include <stddef.h>
@@ -631,29 +632,45 @@ static int parse_node(parser_t *p, cbm_node_pattern_t *out) {
     return 0;
 }
 
-/* Parse *min..max hop range after the star token has been consumed */
-static void parse_hop_range(parser_t *p, int *min_hops, int *max_hops) {
-    if (check(p, TOK_NUMBER)) {
-        int val = (int)strtol(peek(p)->text, NULL, CBM_DECIMAL_BASE);
-        advance(p);
-        if (match(p, TOK_DOTDOT)) {
-            *min_hops = val;
-            *max_hops =
-                check(p, TOK_NUMBER) ? (int)strtol(advance(p)->text, NULL, CBM_DECIMAL_BASE) : 0;
-        } else {
-            /* *N means 1..N */
-            *min_hops = SKIP_ONE;
-            *max_hops = val;
-        }
-    } else if (match(p, TOK_DOTDOT)) {
-        *min_hops = SKIP_ONE;
-        *max_hops =
-            check(p, TOK_NUMBER) ? (int)strtol(advance(p)->text, NULL, CBM_DECIMAL_BASE) : 0;
-    } else {
-        /* * alone = unbounded */
-        *min_hops = SKIP_ONE;
-        *max_hops = 0;
+/* Parse an explicit hop bound without confusing zero with the unbounded sentinel.
+ * The current traversal starts at one edge; reject zero-length paths rather
+ * than silently return a different, apparently exhaustive result. */
+static bool parse_hop_bound(parser_t *p, int *bound) {
+    const char *text = advance(p)->text;
+    char *end = NULL;
+    errno = 0;
+    long value = strtol(text, &end, CBM_DECIMAL_BASE);
+    if (errno == ERANGE || end == text || *end != '\0' || value <= 0 || value > INT_MAX) {
+        snprintf(p->error, sizeof(p->error),
+                 "explicit relationship hop bounds must be positive integers; "
+                 "zero-length paths are not supported");
+        return false;
     }
+    *bound = (int)value;
+    return true;
+}
+
+/* Parse *min..max hop range after the star token has been consumed.
+ * Zero is reserved for an omitted (unbounded) upper bound. */
+static bool parse_hop_range(parser_t *p, int *min_hops, int *max_hops) {
+    *min_hops = SKIP_ONE;
+    *max_hops = 0;
+    if (check(p, TOK_NUMBER)) {
+        int value = 0;
+        if (!parse_hop_bound(p, &value)) {
+            return false;
+        }
+        if (!match(p, TOK_DOTDOT)) {
+            /* Preserve the CBM dialect: *N means 1..N. */
+            *max_hops = value;
+            return true;
+        }
+        *min_hops = value;
+    } else if (!match(p, TOK_DOTDOT)) {
+        /* * alone = unbounded */
+        return true;
+    }
+    return !check(p, TOK_NUMBER) || parse_hop_bound(p, max_hops);
 }
 
 /* Parse relationship type list after ':' inside brackets. Returns -1 on error. */
@@ -728,8 +745,8 @@ static int parse_rel_bracket(parser_t *p, cbm_rel_pattern_t *out) {
         }
     }
     /* Optional *hop_range */
-    if (match(p, TOK_STAR)) {
-        parse_hop_range(p, &out->min_hops, &out->max_hops);
+    if (match(p, TOK_STAR) && !parse_hop_range(p, &out->min_hops, &out->max_hops)) {
+        return CBM_NOT_FOUND;
     }
     if (!expect(p, TOK_RBRACKET)) {
         return CBM_NOT_FOUND;

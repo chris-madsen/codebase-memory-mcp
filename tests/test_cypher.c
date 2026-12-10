@@ -347,6 +347,56 @@ TEST(cypher_parse_variable_length_unbounded) {
     PASS();
 }
 
+/* Zero is the internal unbounded sentinel, not a supported explicit hop bound.
+ * Never silently reinterpret a zero-hop query as a positive or unbounded walk. */
+TEST(cypher_parse_rejects_invalid_explicit_hop_bounds) {
+    static const char *const queries[] = {
+        "MATCH (a)-[:CALLS*0..1]->(b) RETURN b",
+        "MATCH (a)-[:CALLS*0..0]->(b) RETURN b",
+        "MATCH (a)-[:CALLS*0..]->(b) RETURN b",
+        "MATCH (a)-[:CALLS*..0]->(b) RETURN b",
+        "MATCH (a)-[:CALLS*0]->(b) RETURN b",
+        "MATCH (a)-[:CALLS*1..0]->(b) RETURN b",
+        "MATCH (a)-[:CALLS*99999999999999999999999999]->(b) RETURN b",
+        "MATCH (a)-[:CALLS*1.5]->(b) RETURN b",
+    };
+    for (size_t i = 0; i < sizeof(queries) / sizeof(queries[0]); i++) {
+        cbm_query_t *q = NULL;
+        char *err = NULL;
+        ASSERT_EQ(cbm_cypher_parse(queries[i], &q, &err), -1);
+        ASSERT_NOT_NULL(err);
+        ASSERT_NOT_NULL(strstr(err, "positive integers"));
+        free(err);
+        cbm_query_free(q);
+    }
+    PASS();
+}
+
+TEST(cypher_parse_preserves_positive_and_omitted_hop_bounds) {
+    static const struct {
+        const char *query;
+        int min_hops;
+        int max_hops;
+    } cases[] = {
+        {"MATCH (a)-[:CALLS*]->(b) RETURN b", 1, 0},
+        {"MATCH (a)-[:CALLS*3]->(b) RETURN b", 1, 3},
+        {"MATCH (a)-[:CALLS*1..3]->(b) RETURN b", 1, 3},
+        {"MATCH (a)-[:CALLS*..3]->(b) RETURN b", 1, 3},
+        {"MATCH (a)-[:CALLS*2..]->(b) RETURN b", 2, 0},
+        {"MATCH (a)-[:CALLS*1..1]->(b) RETURN b", 1, 1},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        cbm_query_t *q = NULL;
+        char *err = NULL;
+        ASSERT_EQ(cbm_cypher_parse(cases[i].query, &q, &err), 0);
+        ASSERT_NOT_NULL(q);
+        ASSERT_EQ(cbm_query_pattern(q).rels[0].min_hops, cases[i].min_hops);
+        ASSERT_EQ(cbm_query_pattern(q).rels[0].max_hops, cases[i].max_hops);
+        cbm_query_free(q);
+    }
+    PASS();
+}
+
 TEST(cypher_parse_multiple_edge_types) {
     cbm_query_t *q = NULL;
     char *err = NULL;
@@ -6697,6 +6747,8 @@ SUITE(cypher) {
     RUN_TEST(cypher_parse_relationship_any);
     RUN_TEST(cypher_parse_variable_length);
     RUN_TEST(cypher_parse_variable_length_unbounded);
+    RUN_TEST(cypher_parse_rejects_invalid_explicit_hop_bounds);
+    RUN_TEST(cypher_parse_preserves_positive_and_omitted_hop_bounds);
     RUN_TEST(cypher_parse_multiple_edge_types);
     RUN_TEST(cypher_parse_where_clause);
     RUN_TEST(cypher_parse_where_regex);
