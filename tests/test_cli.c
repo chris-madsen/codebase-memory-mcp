@@ -5661,6 +5661,13 @@ TEST(cli_skill_files_content) {
     ASSERT(strstr(sk[0].content, "search_graph") != NULL);
     ASSERT(strstr(sk[0].content, "get_graph_schema") != NULL);
 
+    /* Hook-provided identity avoids redundant discovery, not evidence checks. */
+    ASSERT(strstr(sk[0].content, "Reuse the current native hook") != NULL);
+    ASSERT(strstr(sk[0].content, "project identity is unknown or ambiguous") != NULL);
+    ASSERT(strstr(sk[0].content, "required freshness/generation is not established") != NULL);
+    ASSERT(strstr(sk[0].content, "All required coverage and source checks still apply.") != NULL);
+    ASSERT(strstr(sk[0].content, "Every tier:** after candidate paths are known") != NULL);
+
     /* Tracing capabilities */
     ASSERT(strstr(sk[0].content, "trace_path") != NULL);
     ASSERT(strstr(sk[0].content, "direction") != NULL);
@@ -12755,7 +12762,7 @@ TEST(cli_codex_skill_migrates_every_released_legacy_payload) {
     cbm_cli_set_client_selection_for_testing("codex");
 
     size_t released_count = cbm_cli_released_skill_content_count();
-    bool migrated_all = released_count == 6U;
+    bool migrated_all = released_count == 7U;
     for (size_t i = 0U; migrated_all && i < released_count; i++) {
         const char *released = cbm_cli_released_skill_content_at(i);
         test_mkdirp(legacy_dir);
