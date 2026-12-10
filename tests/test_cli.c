@@ -5663,6 +5663,7 @@ TEST(cli_skill_files_content) {
 
     /* Hook-provided identity avoids redundant discovery, not evidence checks. */
     ASSERT(strstr(sk[0].content, "Reuse the current native hook") != NULL);
+    ASSERT(strstr(sk[0].content, "pass its exact qualified names in symbols") != NULL);
     ASSERT(strstr(sk[0].content, "project identity is unknown or ambiguous") != NULL);
     ASSERT(strstr(sk[0].content, "required freshness/generation is not established") != NULL);
     ASSERT(strstr(sk[0].content, "All required coverage and source checks still apply.") != NULL);
@@ -12765,6 +12766,8 @@ TEST(cli_codex_skill_migrates_every_released_legacy_payload) {
     bool migrated_all = released_count == 7U;
     for (size_t i = 0U; migrated_all && i < released_count; i++) {
         const char *released = cbm_cli_released_skill_content_at(i);
+        ASSERT_NOT_NULL(released);
+        ASSERT_NULL(strstr(released, "pass its exact qualified names in symbols"));
         test_mkdirp(legacy_dir);
         if (!released || write_test_file(legacy_file, released) != 0) {
             migrated_all = false;
