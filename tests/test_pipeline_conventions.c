@@ -618,8 +618,56 @@ TEST(pipeline_conventions_spilled_collect_failure_preserves_generation) {
     ASSERT_EQ(rc, CBM_PIPELINE_ABORT_PRESERVE_DB); ASSERT_TRUE(preserved); ASSERT_TRUE(recovery); PASS();
 }
 
+/* A local tRPC router factory is a CALLS target, not a client procedure.
+ * The Express registration is still a route with both resolver widths. */
+static int pc_trpc_factory_route_case(bool parallel) {
+    pc_env_t env;
+    pc_fixture_t f = {0};
+    bool setup = pc_env_begin(&env, parallel) && pc_fixture_open(&f, parallel);
+    bool written = setup && pc_source_write(&f, "init.ts",
+        "export function createTRPCRouter(defs: unknown) { return defs; }\n") &&
+        pc_source_write(&f, "routers.ts",
+        "import { createTRPCRouter } from './init';\n"
+        "export function buildRouter() { return createTRPCRouter({ greeting: 1 }); }\n") &&
+        pc_source_write(&f, "server.ts",
+        "import express from 'express';\n"
+        "function handler(req: unknown, res: unknown) { return 1; }\n"
+        "export function mount() {\n"
+        "  const app = express();\n"
+        "  app.get('/hello', handler);\n"
+        "  return app;\n"
+        "}\n");
+    bool ran = written && pc_run(&f, CBM_MODE_FULL, false, 0, NULL, NULL, NULL) == 0;
+    cbm_store_t *store = ran ? cbm_store_open_path_query(f.db) : NULL;
+    cbm_node_t caller = {0}, factory = {0}, mount = {0}, route = {0};
+    bool correct = store &&
+        pc_node(store, PC_PROJECT ".routers.buildRouter", "buildRouter", "routers.ts", NULL, &caller) &&
+        pc_node(store, PC_PROJECT ".init.createTRPCRouter", "createTRPCRouter", "init.ts", NULL, &factory) &&
+        pc_node(store, PC_PROJECT ".server.mount", "mount", "server.ts", NULL, &mount) &&
+        pc_node(store, "__route__GET__/hello", "/hello", "", NULL, &route) &&
+        pc_call(store, caller.id, factory.id) && pc_call(store, mount.id, route.id) &&
+        cbm_store_count_edges_by_type(store, PC_PROJECT, "TRPC_CALLS") == 0;
+    cbm_node_free_fields(&caller);
+    cbm_node_free_fields(&factory);
+    cbm_node_free_fields(&mount);
+    cbm_node_free_fields(&route);
+    if (store) cbm_store_close(store);
+    bool cleanup = pc_close(&f, &env);
+    ASSERT_TRUE(setup); ASSERT_TRUE(written); ASSERT_TRUE(ran);
+    ASSERT_TRUE(correct); ASSERT_TRUE(cleanup);
+    PASS();
+}
+TEST(pipeline_conventions_trpc_factory_sequential) {
+    return pc_trpc_factory_route_case(false);
+}
+TEST(pipeline_conventions_trpc_factory_parallel) {
+    return pc_trpc_factory_route_case(true);
+}
+
 SUITE(pipeline_conventions) {
     pc_init_status = cbm_init();
+    RUN_TEST(pipeline_conventions_trpc_factory_sequential);
+    RUN_TEST(pipeline_conventions_trpc_factory_parallel);
     RUN_TEST(pipeline_conventions_serial_roles_qns_and_calls);
     RUN_TEST(pipeline_conventions_parallel_roles_qns_and_calls);
     RUN_TEST(pipeline_conventions_config_only_change_rebuilds_same_source);
