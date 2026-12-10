@@ -2078,9 +2078,9 @@ static int run_extract_resolve(cbm_pipeline_ctx_t *ctx, cbm_file_info_t *changed
             int fresh_count = 0;
             CBMLSPDef *fresh_defs =
                 def_modules && def_starts
-                    ? cbm_pxc_collect_all_defs(ctx, &closure->arena, cache, changed_files, ci,
-                                               ctx->project_name, def_modules, &fresh_count,
-                                               def_starts)
+                    ? cbm_pxc_collect_all_defs_ex(ctx, &closure->arena, cache, changed_files, ci,
+                                                  ctx->project_name, def_modules, &fresh_count,
+                                                  def_starts, &cross_registries.packages)
                     : NULL;
             if (fresh_count < 0 || (owner_walk_required && (!fresh_defs || fresh_count <= 0))) {
                 /* Do not substitute the previous generation's definitions for
@@ -2156,9 +2156,9 @@ static int run_extract_resolve(cbm_pipeline_ctx_t *ctx, cbm_file_info_t *changed
             def_modules = cbm_arena_alloc(&legacy_cross_arena, (size_t)ci * sizeof(*def_modules));
             if (def_modules) {
                 memset(def_modules, 0, (size_t)ci * sizeof(*def_modules));
-                all_defs =
-                    cbm_pxc_collect_all_defs(ctx, &legacy_cross_arena, cache, changed_files, ci,
-                                             ctx->project_name, def_modules, &all_def_count, NULL);
+                all_defs = cbm_pxc_collect_all_defs_ex(
+                    ctx, &legacy_cross_arena, cache, changed_files, ci, ctx->project_name,
+                    def_modules, &all_def_count, NULL, &cross_registries.packages);
             }
             if (!all_defs || all_def_count <= 0) {
                 atomic_store(&ctx->test_declarations_failed, 1);
@@ -3497,6 +3497,13 @@ static int closure_try_plan(cbm_pipeline_t *p, cbm_store_t *store, const char *p
                 decline = "new_file";
                 goto done;
             }
+            if (cbm_include_path_root_file(fresh[i].rel_path)) {
+                /* a pubspec.yaml or pubspec_overrides.yaml: what it declares
+                 * decides which file a `package:` import of an unchanged Dart
+                 * file names (include_path.h) */
+                decline = "include_root_changed";
+                goto done;
+            }
             changed_paths[n_changed++] = (char *)fresh[i].rel_path;
             continue;
         }
@@ -4366,13 +4373,17 @@ static int run_closure_delta(cbm_pipeline_t *p, const char *db_path, const char 
         goto out;
     }
 
-    /* Contentless FTS5 retains deleted rowids in BM25 corpus statistics.
-     * Rebuild the native FTS view only on the unpublished, complete stage. */
-    int fts_rc = cbm_store_fts_rebuild(staging, NULL, 0);
-    if (fts_rc != CBM_STORE_OK && fts_rc != CBM_STORE_NOT_FOUND) {
+    /* Deleted rowids remain in contentless FTS5 and skew BM25 even when
+     * the nodes join hides them. Rebuild only after every staged node purge.
+     * Any failure must discard the stage rather than publish an empty or
+     * incomplete FTS index. The existing delta fallback runs a full rebuild. */
+    cbm_clock_gettime(CLOCK_MONOTONIC, &t);
+    if (cbm_store_fts_rebuild(staging, NULL, 0) != CBM_STORE_OK) {
         cbm_log_error("delta.err", "phase", "fts_rebuild");
         goto out;
     }
+    cbm_log_info("pass.timing", "pass", "delta_fts_rebuild", "elapsed_ms",
+                 itoa_buf((int)elapsed_ms(t)));
 
     /* Importance, in SQL, over the now-complete staging graph. This is the
      * FIRST point on this route where the whole project is queryable: the

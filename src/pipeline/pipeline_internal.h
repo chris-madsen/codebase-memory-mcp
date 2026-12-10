@@ -915,8 +915,9 @@ void cbm_pipeline_external_import_index_free(cbm_external_import_index_t *index)
  * IMPORTS edge materialized, or a relative path), a name bound by two
  * different imports, a Python callee rebound as a parameter, and every call
  * the route-suffix and global-fetch fallbacks already own are left alone.
- * Python and JS/TS today; a language plugs in with its binding rule in
- * pass_calls.c. Both call resolvers call this, so they cannot diverge. */
+ * Python, JS/TS and Go's net/http (a URL or a path literal) today; a language
+ * plugs in with its binding rule in pass_calls.c. Both call resolvers call
+ * this, so they cannot diverge. */
 cbm_svc_kind_t cbm_pipeline_external_import_service(cbm_external_import_index_t *index,
                                                     const cbm_gbuf_t *gbuf, const char *project,
                                                     const char *rel, CBMLanguage lang,
@@ -1874,8 +1875,41 @@ int cbm_pipeline_build_fresh_semantic_manifest(cbm_pipeline_t *p, const char *pr
  *      local.X; its reads IMPORTS {via: terragrunt} as a unit's
  *      (pass_terraform.c). An index built before holds none of them, so it
  *      rebuilds once on upgrade.
+ *  19: Markdown Section ranges include their bodies (extract_defs.c: a
+ *      Section ends before the next heading of equal or higher rank), so
+ *      unchanged Markdown files rebuild once on upgrade.
+ *  20: a proto rpc whose `google.api.http` option names a get / put / post /
+ *      delete / patch path HANDLES that HTTP Route, as a decorator route does
+ *      (extract_defs.c proto_http_route). An index built before holds none of
+ *      them, so it rebuilds once on upgrade.
+ *  21: a Rust request whose URL argument is an allowlisted URL-helper call
+ *      (`make_url` / `build_url` on a literal or `format!` string) HTTP_CALLS
+ *      {via: arg_url} the Route of the path after the helper's unknown base
+ *      (extract_url_fold.c). An index built before has none of these edges
+ *      for its unchanged Rust files, so it rebuilds once on upgrade.
+ *  22: a Java file's on-demand imports (`import a.b.*;`, `import static
+ *      a.B.*;`) are open imports: their IMPORTS edges carry local_name `*`,
+ *      and a file's several on-demand imports with one target are one
+ *      IMPORTS edge (extract_imports.c parse_java_imports). An index built
+ *      before holds the last package or type segment there, one edge per
+ *      import, so it rebuilds once on upgrade.
+ *  23: Rust `generic_function` call nodes (turbofish calls such as
+ *      `parse::<T>()`) now unwrap their `function` child during callee
+ *      extraction (extract_calls.c), so their CALLS edges are present. An
+ *      index built before omitted those call sites, so it rebuilds once on
+ *      upgrade.
+ *  24: Dart: a mixin's members are Methods of the mixin (extract_defs.c,
+ *      extract_unified.c); local names and a member's parameters bind their
+ *      scope (extract_usages.c, extract_unified.c); and a bare call in a
+ *      member's body to the one Method of its name that the enclosing
+ *      class-like declaration declares is proven to that method, strategy
+ *      import_scope (site_bind.c). An index built before holds the name
+ *      chain's edges for those calls and usages of locals as references, so
+ *      it rebuilds once on upgrade.
+ *  25: rebuild the staged FTS corpus after delta purges; an older no-op
+ *      generation may retain deleted rowids that distort BM25 scores.
  * The unresolved-call coverage threshold remains independent. */
-enum { CBM_SEMANTIC_INDEX_VERSION = 16 };
+enum { CBM_SEMANTIC_INDEX_VERSION = 25 };
 
 typedef struct {
     cbm_gbuf_t *gbuf;

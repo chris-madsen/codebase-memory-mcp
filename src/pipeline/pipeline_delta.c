@@ -19,9 +19,10 @@
  *
  * FTS policy: the nodes_fts table is contentless, so purged rows cannot be
  * deleted individually on existing databases; their rowids can never alias
- * a live node again (AUTOINCREMENT), so dead entries simply drop out of the
- * rowid join at query time. The patch inserts rows for exactly the new
- * nodes through cbm_store_fts_rebuild() — the SAME writer the wholesale
+ * a live node again (AUTOINCREMENT). The rowid join hides dead entries but
+ * their corpus statistics still skew BM25, so the closure executor rebuilds
+ * FTS after all staged purges and before publication. This patch inserts
+ * rows for new nodes through cbm_store_fts_rebuild() — the SAME writer the wholesale
  * rebuild uses, so the two paths cannot index different column sets. This
  * path is the one most users actually hit: a hand-written INSERT here that
  * named only the identifier columns would leave nodes_fts.body NULL for

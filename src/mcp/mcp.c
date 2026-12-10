@@ -571,11 +571,17 @@ static const tool_def_t TOOLS[] = {
 
     {"search_graph",
      "Find symbols via BM25 query, regex name/qn filters, or semantic_query. Rows keep "
-     "qn/file/lines and in/out over CALLS/USAGE/CALL_REFERENCE/INHERITS/IMPLEMENTS.",
+     "qn/file/lines and in/out over CALLS/USAGE/CALL_REFERENCE/INHERITS/IMPLEMENTS. "
+     "Known name, no label: omit query, use anchored name_pattern ^Name$.",
      "{\"type\":\"object\",\"properties\":{\"project\":{\"type\":\"string\"},"
-     "\"query\":{\"type\":\"string\"},"
-     "\"label\":{\"type\":\"string\"},\"name_pattern\":{\"type\":\"string\"},\"qn_pattern\":{"
-     "\"type\":\"string\"},\"file_pattern\":{\"type\":\"string\"},"
+     "\"query\":{\"type\":\"string\",\"description\":\"BM25 full-text. Without label, Variable, "
+     "File, Folder, Project are excluded.\"},"
+     "\"label\":{\"type\":\"string\"},"
+     "\"name_pattern\":{\"type\":\"string\",\"description\":\"Symbol name regex; any label. "
+     "Anchor and escape literals: ^Name$.\"},"
+     "\"qn_pattern\":{\"type\":\"string\",\"description\":\"Qualified name regex.\"},"
+     "\"file_pattern\":{\"type\":\"string\",\"description\":\"Path glob: * and ? match "
+     "across /; without wildcards, matches a path substring. ASCII case-insensitive.\"},"
      "\"kind\":{\"type\":\"string\",\"description\":\"Resource kind, e.g. Deployment.\"},"
      "\"namespace\":{\"type\":\"string\",\"description\":\"Resource namespace.\"},"
      "\"relationship\":{\"type\":\"string\"},\"min_degree\":{\"type\":\"integer\"},"
@@ -730,7 +736,7 @@ static const tool_def_t TOOLS[] = {
      "\"target_node_id\":{\"type\":\"integer\",\"minimum\":1,"
      "\"description\":\"Requires entry_node_id.\"},"
      "\"expected_generation\":{\"type\":\"string\",\"minLength\":1,"
-     "\"description\":\"Required generation.\"},"
+     "\"description\":\"Optional stale guard.\"},"
      "\"include_behavior_evidence\":{\"type\":\"boolean\",\"default\":false,"
      "\"description\":\"system_structure only.\"},"
      "\"format\":{\"type\":\"string\",\"enum\":[\"tree\",\"json\"],\"default\":\"tree\"}},"
@@ -798,14 +804,15 @@ static const tool_def_t TOOLS[] = {
      "\"project\"]}"},
 
     {"check_index_coverage",
-     "Best-effort exact-path/scope coverage and freshness, paged separately. full diagnostics "
-     "adds raw detail. Clean is not proof of completeness.",
+     "Best-effort path/scope coverage and freshness; clean is not proof of completeness.",
      "{\"type\":\"object\",\"properties\":{"
      "\"project\":{\"type\":\"string\"},"
      "\"paths\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"maxItems\":128},"
      "\"path_limit\":{\"type\":\"integer\",\"default\":20,\"minimum\":1,\"maximum\":128},"
      "\"path_offset\":{\"type\":\"integer\",\"default\":0,\"minimum\":0},"
      "\"scopes\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"maxItems\":32},"
+     "\"symbols\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"minItems\":1,"
+     "\"maxItems\":5000,\"description\":\"Exact caller/candidate QNs; omit for full-file diagnostics.\"},"
      "\"scope_limit\":{\"type\":\"integer\",\"default\":20,\"minimum\":1,\"maximum\":1000},"
      "\"scope_offset\":{\"type\":\"integer\",\"default\":0,\"minimum\":0},"
      "\"diagnostics\":{\"type\":\"string\",\"enum\":[\"none\",\"full\"],\"default\":\"none\"},"
@@ -5760,7 +5767,11 @@ static char *handle_search_graph(cbm_mcp_server_t *srv, const char *args) {
     if (semantic_only && vcount == 0) {
         diagnostic_hint = "No semantic matches; use a moderate/full index or broader keywords.";
     } else if (!semantic_only && out.total == 0) {
-        if (has_filters) {
+        if (file_pattern && strpbrk(file_pattern, "^$|()")) {
+            /* file_pattern is a glob; regex metacharacters match literally. */
+            diagnostic_hint = "No results; file_pattern is a glob (* ? **), not a regex, so ^ $ | "
+                              "( ) are literal characters (e.g. src/ui/* instead of ^src/ui/).";
+        } else if (has_filters) {
             diagnostic_hint =
                 "No results match the current filters; broaden or remove filters and retry.";
         }
@@ -7455,9 +7466,60 @@ static bool coverage_add_ranges(yyjson_mut_doc *doc, yyjson_mut_val *row, const 
     return emitted > 0;
 }
 
+/* Match the same exact caller/candidate identities used by trace coverage.
+ * The explicit selector changes the diagnostic query, never the stored data
+ * or file-level coverage verdict. Unknown/truncated rows remain visible. */
+static bool coverage_add_scoped_sites(yyjson_mut_doc *doc, yyjson_mut_val *item,
+                                     const cbm_coverage_row_t *row,
+                                     const CBMHashTable *symbols) {
+    if (!symbols || !row->kind || strcmp(row->kind, "unresolved_calls") != 0)
+        return false;
+    yyjson_doc *parsed = row->detail ? yyjson_read(row->detail, strlen(row->detail), 0) : NULL;
+    yyjson_val *sites = parsed ? yyjson_doc_get_root(parsed) : NULL;
+    if (!yyjson_is_arr(sites)) {
+        yyjson_mut_obj_add_bool(doc, item, "sites_complete", false);
+        if (parsed)
+            yyjson_doc_free(parsed);
+        return false; /* Preserve malformed/raw evidence instead of reporting a clean result. */
+    }
+    yyjson_mut_val *matched = yyjson_mut_arr(doc);
+    size_t i, max, total = 0, selected = 0;
+    bool complete = true;
+    yyjson_val *site;
+    yyjson_arr_foreach(sites, i, max, site) {
+        const char *caller = yyjson_get_str(yyjson_obj_get(site, "caller"));
+        const char *candidate = yyjson_get_str(yyjson_obj_get(site, "candidate"));
+        bool uncertain = !yyjson_is_obj(site) ||
+                         yyjson_get_bool(yyjson_obj_get(site, "truncated")) ||
+                         (!caller && !candidate);
+        if (uncertain) {
+            complete = false;
+        } else {
+            total++;
+            if (!(caller && cbm_ht_has(symbols, caller)) &&
+                !(candidate && cbm_ht_has(symbols, candidate)))
+                continue;
+            selected++;
+        }
+        yyjson_mut_val *copy = yyjson_val_mut_copy(doc, site);
+        if (!copy || !yyjson_mut_arr_append(matched, copy)) {
+            yyjson_doc_free(parsed);
+            yyjson_mut_obj_add_bool(doc, item, "sites_complete", false);
+            return false;
+        }
+    }
+    yyjson_mut_obj_add_val(doc, item, "sites", matched);
+    yyjson_mut_obj_add_uint(doc, item, "recorded_sites", total);
+    yyjson_mut_obj_add_uint(doc, item, "matched_sites", selected);
+    yyjson_mut_obj_add_uint(doc, item, "outside_symbol_scope", total - selected);
+    yyjson_mut_obj_add_bool(doc, item, "sites_complete", complete);
+    yyjson_doc_free(parsed);
+    return true;
+}
+
 static void coverage_add_row_json(yyjson_mut_doc *doc, yyjson_mut_val *array,
                                   const cbm_coverage_row_t *row, const char *requested_path,
-                                  bool diagnostics_full) {
+                                  bool diagnostics_full, const CBMHashTable *symbols) {
     yyjson_mut_val *item = yyjson_mut_obj(doc);
     yyjson_mut_obj_add_strcpy(doc, item, "path", row->rel_path ? row->rel_path : "");
     yyjson_mut_obj_add_strcpy(doc, item, "kind", row->kind ? row->kind : "");
@@ -7465,6 +7527,10 @@ static void coverage_add_row_json(yyjson_mut_doc *doc, yyjson_mut_val *array,
         yyjson_mut_obj_add_str(
             doc, item, "match",
             row->rel_path && strcmp(row->rel_path, requested_path) == 0 ? "exact" : "ancestor");
+    }
+    if (coverage_add_scoped_sites(doc, item, row, symbols)) {
+        yyjson_mut_arr_add_val(array, item);
+        return;
     }
     bool ranges_added = false;
     if (row->kind &&
@@ -7602,6 +7668,40 @@ static char *handle_check_index_coverage(cbm_mcp_server_t *srv, const char *args
             "paths or scopes is required (arrays; max 128 paths and 32 scopes)", true);
     }
 
+    yyjson_val *symbol_args = yyjson_obj_get(aroot, "symbols");
+    CBMHashTable *symbols = NULL;
+    if (symbol_args) {
+        size_t count = yyjson_is_arr(symbol_args) ? yyjson_arr_size(symbol_args) : 0;
+        if (count > 0 && count <= 5000)
+            symbols = cbm_ht_create((uint32_t)count);
+        bool valid = symbols != NULL;
+        size_t i, max;
+        yyjson_val *entry;
+        if (valid) {
+            yyjson_arr_foreach(symbol_args, i, max, entry) {
+                const char *qn = yyjson_get_str(entry);
+                cbm_node_t node = {0};
+                if (!qn || !qn[0] ||
+                    cbm_store_find_node_by_qn(store, project, qn, &node) != CBM_STORE_OK) {
+                    valid = false;
+                    break;
+                }
+                free_node_contents(&node);
+                cbm_ht_set(symbols, qn, symbols);
+                if (!cbm_ht_has(symbols, qn)) {
+                    valid = false;
+                    break;
+                }
+            }
+        }
+        if (!valid) {
+            cbm_ht_free(symbols);
+            yyjson_doc_free(adoc);
+            free(project);
+            return cbm_mcp_text_result("symbols requires 1..5000 existing exact qualified names", true);
+        }
+    }
+
     int path_limit = cbm_mcp_get_int_arg(args, "path_limit", 20);
     int path_offset = cbm_mcp_get_int_arg(args, "path_offset", 0);
     if (path_limit < 1) {
@@ -7629,6 +7729,9 @@ static char *handle_check_index_coverage(cbm_mcp_server_t *srv, const char *args
     yyjson_mut_doc_set_root(doc, root);
     yyjson_mut_obj_add_strcpy(doc, root, "project", project);
     yyjson_mut_obj_add_str(doc, root, "signal", "best_effort");
+    if (symbols)
+        yyjson_mut_obj_add_str(doc, root, "symbol_scope",
+                              "exact caller/candidate within requested paths/scopes; omit symbols for all sites");
     yyjson_mut_obj_add_strcpy(doc, root, "indexed_at",
                               have_project && proj.indexed_at ? proj.indexed_at : "");
 
@@ -7709,7 +7812,7 @@ static char *handle_check_index_coverage(cbm_mcp_server_t *srv, const char *args
                 coverage_recommended_action(status, freshness, content_verified));
             yyjson_mut_val *coverage = yyjson_mut_arr(doc);
             for (int i = 0; i < row_count; i++) {
-                coverage_add_row_json(doc, coverage, &rows[i], rel, diagnostics_full);
+                coverage_add_row_json(doc, coverage, &rows[i], rel, diagnostics_full, symbols);
             }
             yyjson_mut_obj_add_val(doc, item, "coverage", coverage);
             cbm_store_free_coverage(rows, row_count);
@@ -7785,7 +7888,7 @@ static char *handle_check_index_coverage(cbm_mcp_server_t *srv, const char *args
             yyjson_mut_obj_add_bool(doc, item, "truncated", returned < row_count);
             yyjson_mut_val *entries = yyjson_mut_arr(doc);
             for (int i = start; i < end; i++) {
-                coverage_add_row_json(doc, entries, &rows[i], NULL, diagnostics_full);
+                coverage_add_row_json(doc, entries, &rows[i], NULL, diagnostics_full, symbols);
             }
             yyjson_mut_obj_add_val(doc, item, "entries", entries);
             const char *scope_status = !lookup_ok || !generation_matches ? "coverage_unavailable"
@@ -7815,6 +7918,7 @@ static char *handle_check_index_coverage(cbm_mcp_server_t *srv, const char *args
 
     char *json = yy_doc_to_str(doc);
     yyjson_mut_doc_free(doc);
+    cbm_ht_free(symbols);
     yyjson_doc_free(adoc);
     free(diagnostics);
     if (have_meta) {
@@ -9403,9 +9507,12 @@ static yyjson_doc *resolve_trace_edge_types(const char *args, const char *mode,
     static const char *mode_topology[] = {"INFRA_MAPS", "USAGE",   "DEPENDS_ON", "HANDLES",
                                           "DEFINES",    "DEPLOYS", "CONNECTS_TO"};
     /* deploy: what a CI job, script or Make rule starts (SPAWNS: scripts,
-     * make targets, programs), calls (CALLS: shell functions) and puts on a
-     * cluster (DEPLOYS) -- outbound from the job, inbound from a chart */
-    static const char *mode_deploy[] = {"DEPLOYS", "SPAWNS", "CALLS"};
+     * make targets, programs), calls (CALLS: shell functions), needs first
+     * (DEPENDS_ON: the rules a Make rule's prerequisites name; like every
+     * edge of the type also a chart's dependencies, compose and Terraform
+     * depends_on, a Dockerfile's base image) and puts on a cluster (DEPLOYS)
+     * -- outbound from the job, inbound from a chart */
+    static const char *mode_deploy[] = {"DEPLOYS", "SPAWNS", "CALLS", "DEPENDS_ON"};
     /* run: what a Service or workload runs -- traffic to the workload
      * (INFRA_MAPS), the Image its container runs (USAGE), the Dockerfile
      * that builds it and what that builds on (DEPENDS_ON), the program the
@@ -17503,14 +17610,20 @@ static bool validate_windows_cmd_interpolation_arg(const char *s) {
 #endif
 }
 
-static bool validate_search_args(const char *root_path, const char *file_pattern) {
-    if (!validate_search_path_arg(root_path)) {
-        return false;
-    }
-    if (file_pattern && !validate_search_path_arg(file_pattern)) {
-        return false;
-    }
-    return true;
+/* The stored project root reaches a command line only on Windows, where the
+ * unscoped fallback and a file_pattern the scanner cannot prefilter run
+ * through cmd/PowerShell with root_path spliced in. POSIX never hands it to a
+ * shell: an indexed project is scanned in process, and the unscoped fallback
+ * runs as find/sort/grep argv stages (#2634). So on POSIX a root containing
+ * '$', ';' or '|' that index_repository accepted stays searchable (#3151).
+ * Line breaks stay rejected because the scan file list is newline-separated.
+ * file_pattern keeps its own check either way. */
+static bool validate_search_root(const char *root_path) {
+#ifdef _WIN32
+    return validate_search_path_arg(root_path);
+#else
+    return root_path && !strpbrk(root_path, "\r\n");
+#endif
 }
 
 /* Private scratch for one search_code scan: the grep -f pattern file and the
@@ -18233,7 +18346,8 @@ static char *handle_search_code(cbm_mcp_server_t *srv, const char *args) {
         return _res;
     }
 
-    if (!validate_search_args(root_path, file_pattern)) {
+    bool root_ok = validate_search_root(root_path);
+    if (!root_ok || (file_pattern && !validate_search_path_arg(file_pattern))) {
         if (has_path_filter) {
             cbm_regfree(&path_regex);
         }
@@ -18241,7 +18355,11 @@ static char *handle_search_code(cbm_mcp_server_t *srv, const char *args) {
         free(pattern);
         free(project);
         free(file_pattern);
-        return cbm_mcp_text_result("path or file_pattern contains invalid characters", true);
+        return cbm_mcp_text_result(
+            root_ok ? "path or file_pattern contains invalid characters"
+                    : "project root_path contains characters search_code cannot pass to the scan "
+                      "command",
+            true);
     }
 
     /* issue #283: when regex=true, a syntactically invalid pattern (e.g. an
@@ -18283,7 +18401,7 @@ static char *handle_search_code(cbm_mcp_server_t *srv, const char *args) {
     /* If pattern contains whitespace and is not already a regex, convert to a
      * regex that matches all words in order: "foo bar baz" → "foo.*bar.*baz".
      * This avoids requiring the exact phrase as a contiguous substring. */
-    if (!use_regex && strchr(pattern, ' ')) {
+    if (!use_regex && strpbrk(pattern, " \t")) {
         size_t plen = strlen(pattern);
         /* Worst case: every char is a space → ".*" between each char */
         char *regex_pat = malloc(plen * 3 + 1);

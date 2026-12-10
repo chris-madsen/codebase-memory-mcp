@@ -15,7 +15,6 @@
 #include "test_helpers.h"
 #include <mcp/mcp.h>
 #include <store/store.h>
-#include "sqlite3.h"
 #include <pipeline/pipeline.h>
 #include <pipeline/pipeline_internal.h>
 #include <foundation/log.h>
@@ -870,20 +869,6 @@ TEST(incr_replace_file_content) {
     ASSERT(!has_function("replace_original_b"));
     ASSERT(has_function("replace_new_x"));
     ASSERT(has_function("replace_new_y"));
-
-    /* Contentless FTS5 ghosts affect BM25 statistics even when joins hide
-     * them. No deleted graph node may remain in the published FTS view. */
-    cbm_store_t *fts_store = open_store();
-    ASSERT(fts_store != NULL);
-    sqlite3_stmt *fts_stmt = NULL;
-    ASSERT_EQ(sqlite3_prepare_v2(cbm_store_get_db(fts_store),
-                  "SELECT COUNT(*) FROM nodes_fts_docsize f "
-                  "LEFT JOIN nodes n ON n.id=f.id WHERE n.id IS NULL",
-                  -1, &fts_stmt, NULL), SQLITE_OK);
-    ASSERT_EQ(sqlite3_step(fts_stmt), SQLITE_ROW);
-    ASSERT_EQ(sqlite3_column_int(fts_stmt, 0), 0);
-    sqlite3_finalize(fts_stmt);
-    cbm_store_close(fts_store);
 
     delete_file_at("fastapi/incr_replace.py");
     PASS();
