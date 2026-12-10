@@ -664,8 +664,53 @@ TEST(pipeline_conventions_trpc_factory_parallel) {
     return pc_trpc_factory_route_case(true);
 }
 
+/* Changes to server Route/HTTP_CALLS/TRPC_CALLS semantics are persisted in the
+ * graph. A v28 index must be rebuilt exactly once with the new semantics. */
+TEST(pipeline_conventions_v28_semantic_index_rebuilds_once) {
+    pc_env_t env;
+    pc_fixture_t f = {0};
+    bool setup = pc_env_begin(&env, false) && pc_fixture_open(&f, false);
+    bool initial = setup && pc_source_write(&f, "unit.c", pc_source) &&
+                   pc_run(&f, CBM_MODE_FAST, false, 0, NULL, NULL, NULL) == 0;
+
+    cbm_store_t *store = initial ? cbm_store_open_path(f.db) : NULL;
+    cbm_coverage_row_t *rows = NULL;
+    int count = 0;
+    cbm_coverage_meta_t metadata = {0};
+    bool stale = store && cbm_store_coverage_get(store, PC_PROJECT, &rows, &count) == CBM_STORE_OK &&
+                 cbm_store_coverage_meta_get(store, PC_PROJECT, &metadata) == CBM_STORE_OK;
+    if (stale) {
+        metadata.coverage_version = 28;
+        stale = cbm_store_coverage_replace_ex(store, PC_PROJECT, rows, count, &metadata) ==
+                CBM_STORE_OK;
+    }
+    cbm_store_free_coverage(rows, count);
+    cbm_store_coverage_meta_clear(&metadata);
+    if (store) cbm_store_close(store);
+
+    cbm_incremental_route_t migrated = CBM_INCREMENTAL_ROUTE_NONE;
+    cbm_incremental_route_t repeated = CBM_INCREMENTAL_ROUTE_NONE;
+    bool rebuilt = stale && pc_run(&f, CBM_MODE_FAST, false, 0, NULL, NULL, &migrated) == 0;
+    bool noop = rebuilt && pc_run(&f, CBM_MODE_FAST, false, 0, NULL, NULL, &repeated) == 0;
+    store = noop ? cbm_store_open_path_query(f.db) : NULL;
+    cbm_coverage_meta_t current = {0};
+    bool version_ok = store && cbm_store_coverage_meta_get(store, PC_PROJECT, &current) ==
+                               CBM_STORE_OK && current.coverage_version ==
+                               CBM_SEMANTIC_INDEX_VERSION;
+    cbm_store_coverage_meta_clear(&current);
+    if (store) cbm_store_close(store);
+    bool cleanup = pc_close(&f, &env);
+    ASSERT_TRUE(setup); ASSERT_TRUE(initial); ASSERT_TRUE(stale);
+    ASSERT_TRUE(rebuilt); ASSERT_TRUE(noop); ASSERT_TRUE(version_ok);
+    ASSERT_EQ(migrated, CBM_INCREMENTAL_ROUTE_FORCED_FULL);
+    ASSERT_EQ(repeated, CBM_INCREMENTAL_ROUTE_NOOP);
+    ASSERT_TRUE(cleanup);
+    PASS();
+}
+
 SUITE(pipeline_conventions) {
     pc_init_status = cbm_init();
+    RUN_TEST(pipeline_conventions_v28_semantic_index_rebuilds_once);
     RUN_TEST(pipeline_conventions_trpc_factory_sequential);
     RUN_TEST(pipeline_conventions_trpc_factory_parallel);
     RUN_TEST(pipeline_conventions_serial_roles_qns_and_calls);
