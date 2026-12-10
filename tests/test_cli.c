@@ -13832,6 +13832,13 @@ TEST(cli_hook_session_resolves_custom_named_index_by_root_path) {
     char *output = cbm_hook_augment_lifecycle_json(input);
     bool matched = output && strstr(output, "custom-hook-project") && strstr(output, "is indexed");
     bool session_no_cli = output && !strstr(output, "codebase-memory-mcp cli <tool>");
+    bool scoped_coverage = output && strstr(output, "all evidence paths") &&
+                           strstr(output, "exact QNs") && strstr(output, "in symbols") &&
+                           strstr(output, "Omit symbols for full-file diagnostics") &&
+                           strstr(output, "relevant scopes") &&
+                           strstr(output, "not proof of completeness") &&
+                           strstr(output, "trace_path for calls") &&
+                           !strstr(output, "then trace_path");
     free(output);
     snprintf(input, sizeof(input), "{\"hook_event_name\":\"SubagentStart\",\"cwd\":\"%s\"}",
              nested);
@@ -13846,6 +13853,8 @@ TEST(cli_hook_session_resolves_custom_named_index_by_root_path) {
         FAIL("SessionStart must resolve explicit index names from canonical root_path");
     if (!session_no_cli || !subagent_cli)
         FAIL("Only indexed SubagentStart context must carry the CLI fallback hint");
+    if (!scoped_coverage)
+        FAIL("Indexed context must preserve coverage scope and task-directed tool selection");
     PASS();
 }
 
@@ -16832,6 +16841,11 @@ TEST(cli_hook_augment_hermes_dialect_contract) {
     yyjson_val *context = yyjson_obj_get(root, "context");
     ASSERT(context && yyjson_is_str(context));
     ASSERT(strstr(yyjson_get_str(context), "search_graph") != NULL);
+    ASSERT(strstr(yyjson_get_str(context), "exact QNs in symbols") != NULL);
+    ASSERT(strstr(yyjson_get_str(context), "Omit symbols for full-file diagnostics") != NULL);
+    ASSERT(strstr(yyjson_get_str(context), "relevant scopes") != NULL);
+    ASSERT(strstr(yyjson_get_str(context), "not proof of completeness") != NULL);
+    ASSERT(strstr(yyjson_get_str(context), "trace_path for calls") != NULL);
     ASSERT_EQ(yyjson_obj_size(root), 1U);
     ASSERT_NULL(yyjson_obj_get(root, "additionalContext"));
     ASSERT_NULL(yyjson_obj_get(root, "hookSpecificOutput"));
