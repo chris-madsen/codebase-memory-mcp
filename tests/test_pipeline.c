@@ -12703,6 +12703,14 @@ TEST(pipeline_ts_renamed_import_call_issue2297) {
     bool renamed_class = cross_file_call_has_strategy(s, project, "viaRenamedClass",
                                                       "pingUniqueQrs", "lsp_ts_method");
 
+    /* The per-file unresolved alias must be reconciled with the exact
+     * cross-file CALLS occurrence, not retained as a false gap. */
+    cbm_coverage_row_t *alias_rows = NULL;
+    int alias_row_count = 0;
+    int alias_status = cbm_store_coverage_get_unresolved_path(
+        s, project, "src/renamed.ts", &alias_rows, &alias_row_count);
+    cbm_store_free_coverage(alias_rows, alias_row_count);
+
     cbm_store_close(s);
     cbm_pipeline_free(p);
     th_rmtree(tmp);
@@ -12712,6 +12720,8 @@ TEST(pipeline_ts_renamed_import_call_issue2297) {
     ASSERT_TRUE(wrapper);
     ASSERT_FALSE(recursive);
     ASSERT_TRUE(renamed_class);
+    ASSERT_EQ(alias_status, CBM_STORE_OK);
+    ASSERT_EQ(alias_row_count, 0);
     PASS();
 }
 

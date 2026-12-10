@@ -797,9 +797,9 @@ typedef struct {
     const char *detail;
 } cbm_coverage_row_t;
 
-/* Older generations lack precise caller attribution and resolver candidates,
- * so their exact trace totals cannot be trusted until the project is reindexed. */
-enum { CBM_UNRESOLVED_CALL_COVERAGE_VERSION = 5 };
+/* Older generations lack precise caller attribution, resolver candidates or
+ * unbounded imported-call targets, so exact totals require a fresh index. */
+enum { CBM_UNRESOLVED_CALL_COVERAGE_VERSION = 27 };
 
 /* Metadata describing how completely one index run recorded the best-effort
  * coverage signal. `recording_status` is "complete", "truncated", or

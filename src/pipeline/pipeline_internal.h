@@ -1908,8 +1908,10 @@ int cbm_pipeline_build_fresh_semantic_manifest(cbm_pipeline_t *p, const char *pr
  *      it rebuilds once on upgrade.
  *  25: repair FTS5 corpus statistics after closure-delta purges.
  *  26: distinguish local JS/TS callable definitions and unresolved aliases.
+ *  27: reconcile renamed TS imports with exact source call-site coverage;
+ *      keep trace totals unknown for unbounded imported-call targets.
  * The unresolved-call coverage threshold remains independent. */
-enum { CBM_SEMANTIC_INDEX_VERSION = 26 };
+enum { CBM_SEMANTIC_INDEX_VERSION = 27 };
 
 typedef struct {
     cbm_gbuf_t *gbuf;
