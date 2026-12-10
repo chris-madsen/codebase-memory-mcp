@@ -4373,6 +4373,18 @@ static int run_closure_delta(cbm_pipeline_t *p, const char *db_path, const char 
         goto out;
     }
 
+    /* Deleted rowids remain in contentless FTS5 and skew BM25 even when
+     * the nodes join hides them. Rebuild only after every staged node purge.
+     * Any failure must discard the stage rather than publish an empty or
+     * incomplete FTS index. The existing delta fallback runs a full rebuild. */
+    cbm_clock_gettime(CLOCK_MONOTONIC, &t);
+    if (cbm_store_fts_rebuild(staging, NULL, 0) != CBM_STORE_OK) {
+        cbm_log_error("delta.err", "phase", "fts_rebuild");
+        goto out;
+    }
+    cbm_log_info("pass.timing", "pass", "delta_fts_rebuild", "elapsed_ms",
+                 itoa_buf((int)elapsed_ms(t)));
+
     /* Importance, in SQL, over the now-complete staging graph. This is the
      * FIRST point on this route where the whole project is queryable: the
      * patch has just inserted the repaired files' nodes AND re-linked the
