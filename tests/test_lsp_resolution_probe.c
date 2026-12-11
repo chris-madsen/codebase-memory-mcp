@@ -1384,6 +1384,32 @@ TEST(lrp_ts_barrel_reexport_member_calls) {
     PASS();
 }
 
+/* Export-star never exports a same-file private declaration. Even if an
+ * importing source names secret, no CALLS edge may claim that an import
+ * through the barrel reaches it. The exported publicApi is the control. */
+TEST(lrp_ts_barrel_star_does_not_expose_private_definition) {
+    static const LRP_File f[] = {
+        {"src/lib/impl.ts",
+         "function secret(): number { return 11; }\n"
+         "export function publicApi(): number { return 22; }\n"},
+        {"src/lib/index.ts", "export * from './impl';\n"},
+        {"src/app.ts",
+         "import { secret, publicApi } from './lib';\n"
+         "export function run(): number { return secret() + publicApi(); }\n"},
+    };
+    LRP_Proj lp;
+    cbm_store_t *store = lrp_index(&lp, f, (int)(sizeof(f) / sizeof(f[0])));
+    ASSERT_NOT_NULL(store);
+    int private_calls = lrp_exact_edge_by_qn_suffix(
+        store, lp.project, "CALLS", "app.run", "impl.secret");
+    int exported_calls = lrp_exact_edge_by_qn_suffix(
+        store, lp.project, "CALLS", "app.run", "impl.publicApi");
+    lrp_cleanup(&lp, store);
+    ASSERT_EQ(private_calls, 0);
+    ASSERT_EQ(exported_calls, 1);
+    PASS();
+}
+
 /* One barrel re-exports the same module twice: `export *` and a renamed
  * `export { innerFn as renamedFn }`. The walk searches impl for renamedFn
  * through the star edge first; it must still search impl for innerFn
@@ -2358,6 +2384,7 @@ SUITE(lsp_resolution_probe) {
     RUN_TEST(lrp_ts_s8_field_type_hint);
     RUN_TEST(lrp_ts_barrel_reexport_member_calls);
     RUN_TEST(lrp_ts_barrel_star_and_renamed_same_module);
+    RUN_TEST(lrp_ts_barrel_star_does_not_expose_private_definition);
     RUN_TEST(lrp_ts_barrel_alias_binds_member_not_alias);
     RUN_TEST(lrp_ts_barrel_long_star_chain_binds_definition);
     RUN_TEST(lrp_ts_reexport_binds_no_local_name);
