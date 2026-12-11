@@ -1059,7 +1059,7 @@ Use `diagnostics=none` or `full` for unaggregated scope rows.
 
 ### Qualified Names
 
-`get_code_snippet` uses qualified names: `<project>.<path_parts>.<name>`. Use `search_graph` to discover them first.
+`get_code_snippet` accepts an exact returned qualified name or unique short name. Do not construct QNs from file paths. Auto source previews default to 1200 estimated output tokens (outline pages: 2500); use `start_line` and `max_lines` for specific source ranges, including large containers, or opt into `source_mode=full`. A start line outside the symbol range is rejected instead of silently rereading its beginning. Explicit outline/full modes and continuation fields remain available.
 
 ### Supported Cypher (openCypher read subset)
 

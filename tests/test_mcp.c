@@ -3769,6 +3769,43 @@ TEST(tool_get_code_snippet_clips_whole_file_node) {
     free(inner);
     free(resp);
 
+    /* A requested source range must not silently become a container outline. */
+    resp = cbm_mcp_handle_tool(srv, "get_code_snippet",
+        "{\"project\":\"test-project\",\"qualified_name\":\"test-project.big\","
+        "\"start_line\":901,\"max_lines\":5,\"format\":\"json\"}");
+    inner = extract_text_content(resp);
+    ASSERT_NOT_NULL(inner);
+    ASSERT_NOT_NULL(strstr(inner, "\"start_line\":901"));
+    ASSERT_NOT_NULL(strstr(inner, "\"end_line\":905"));
+    ASSERT_NOT_NULL(strstr(inner, "\"next_start_line\":906"));
+    ASSERT_NOT_NULL(strstr(inner, "line_0900"));
+    ASSERT_NULL(strstr(inner, "line_0905"));
+    ASSERT_NULL(strstr(inner, "line_0000"));
+    free(inner); free(resp);
+
+    resp = cbm_mcp_handle_tool(srv, "get_code_snippet",
+        "{\"project\":\"test-project\",\"qualified_name\":\"test-project.big\","
+        "\"start_line\":2001,\"max_lines\":5}");
+    inner = extract_text_content(resp);
+    ASSERT_NOT_NULL(inner);
+    ASSERT_NOT_NULL(strstr(inner, "outside indexed symbol range 1-2000"));
+    ASSERT_NULL(strstr(inner, "line_0000"));
+    free(inner); free(resp);
+
+    cbm_node_t fn = mod;
+    fn.name = "long_function"; fn.label = "Function";
+    fn.qualified_name = "test-project.long_function";
+    ASSERT_GT(cbm_store_upsert_node(st, &fn), 0);
+    resp = cbm_mcp_handle_tool(srv, "get_code_snippet",
+        "{\"project\":\"test-project\",\"qualified_name\":\"test-project.long_function\",\"format\":\"json\"}");
+    inner = extract_text_content(resp);
+    ASSERT_NOT_NULL(inner);
+    ASSERT_TRUE(strlen(inner) <= 4800U);
+    ASSERT_NOT_NULL(strstr(inner, "\"next_start_line\":"));
+    ASSERT_NOT_NULL(strstr(inner, "\"original_end_line\":2000"));
+    ASSERT_NOT_NULL(strstr(inner, "line_0000"));
+    free(inner); free(resp);
+
     /* Explicit full is the compatibility/detail opt-in: without an explicit
      * token or line budget it reaches the established 500-line safety ceiling,
      * rather than inheriting auto mode's lean 2.5k-token estimate. */

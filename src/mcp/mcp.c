@@ -663,15 +663,14 @@ static const tool_def_t TOOLS[] = {
      "\"type\":\"string\"},\"include_neighbors\":{"
      "\"type\":\"boolean\",\"default\":false},"
      "\"source_mode\":{\"type\":\"string\",\"enum\":[\"auto\",\"full\",\"outline\"],"
-     "\"default\":\"auto\",\"description\":\"auto outlines 200+ line containers; full: "
-     "source; "
-     "outline: members.\"},"
+     "\"default\":\"auto\",\"description\":\"auto outlines large containers unless start_line/max_lines set; "
+     "full: source; outline: members.\"},"
      "\"member_limit\":{\"type\":\"integer\",\"default\":50,\"minimum\":1,\"maximum\":500},"
      "\"member_offset\":{\"type\":\"integer\",\"default\":0,\"minimum\":0},"
      "\"start_line\":{\"type\":\"integer\",\"minimum\":1},"
      "\"max_lines\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":500},"
      "\"max_output_tokens\":{\"type\":\"integer\",\"minimum\":128,"
-     "\"maximum\":1000000,\"description\":\"auto/outline default 2500; "
+     "\"maximum\":1000000,\"description\":\"auto source 1200, outline 2500; "
      "4 UTF-8 bytes/token, whole lines; full uncapped unless set.\"},"
      "\"format\":{\"type\":\"string\",\"enum\":[\"tree\",\"json\"],\"default\":\"tree\"}},"
      "\"required\":[\"qualified_name\",\"project\"]}"},
@@ -15653,18 +15652,26 @@ static char *build_snippet_response(cbm_mcp_server_t *srv, cbm_node_t *node,
     bool container =
         node->label && (strcmp(node->label, "File") == 0 || strcmp(node->label, "Module") == 0 ||
                         strcmp(node->label, "Class") == 0 || strcmp(node->label, "Interface") == 0);
-    bool outline =
-        explicit_outline || (!explicit_full && container && original_end - original_start >= 200);
+    int requested_start = cbm_mcp_get_int_arg(args, "start_line", 0);
+    int max_lines = cbm_mcp_get_int_arg(args, "max_lines", 0);
+    bool range_requested = requested_start != 0 || max_lines > 0;
+    bool outline = explicit_outline || (!explicit_full && !range_requested && container &&
+                                        original_end - original_start >= 200);
     free(source_mode);
 
-    int start = outline ? original_start : cbm_mcp_get_int_arg(args, "start_line", original_start);
+    int start = outline || requested_start == 0 ? original_start : requested_start;
     if (start < original_start || start > original_end) {
-        start = original_start;
+        char message[160];
+        snprintf(message, sizeof(message), "start_line outside indexed symbol range %d-%d; use its range or another symbol",
+                 original_start, original_end);
+        free(root_path);
+        return cbm_mcp_text_result(message, true);
     }
     int end = original_end;
-    int max_lines = cbm_mcp_get_int_arg(args, "max_lines", 0);
-    int max_output_tokens =
-        cbm_mcp_get_int_arg(args, "max_output_tokens", explicit_full ? 0 : 2500);
+    /* A targeted source read should not dump hundreds of irrelevant lines by default.
+     * Preserve the explicit full and outline contracts and exact continuation metadata. */
+    int max_output_tokens = cbm_mcp_get_int_arg(args, "max_output_tokens",
+                                                explicit_full ? 0 : outline ? 2500 : 1200);
     if (max_output_tokens < 0) {
         max_output_tokens = 0;
     } else if (max_output_tokens > 0 && max_output_tokens < 128) {

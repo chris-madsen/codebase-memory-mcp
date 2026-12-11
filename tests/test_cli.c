@@ -12746,7 +12746,8 @@ TEST(cli_generated_guidance_states_executable_call_forms) {
         "only search for unknown names (one query per capability)",
         "not edge pairs", "do not infer adjacency from hop levels",
         "one recorded shortest-path edge per row", "content_verified=true",
-        "current generation", "read only missing lines",
+        "current generation", "read only missing lines", "max_lines=80", "site_file:site_line",
+        "never build QNs from paths",
         "batch independent source checks", "Keep all required coverage, freshness, pagination and negative-claim checks",
         "RETURN a.qualified_name, b.qualified_name", "RETURN b.qualified_name, c.qualified_name",
         "unaliased qualified_name projections", "The prefix alone may identify a different container",
@@ -12786,7 +12787,7 @@ TEST(cli_codex_skill_migrates_every_released_legacy_payload) {
     cbm_cli_set_client_selection_for_testing("codex");
 
     size_t released_count = cbm_cli_released_skill_content_count();
-    bool migrated_all = released_count == 18U;
+    bool migrated_all = released_count == 19U;
     for (size_t i = 0U; migrated_all && i < released_count; i++) {
         const char *released = cbm_cli_released_skill_content_at(i);
         ASSERT_NOT_NULL(released);
@@ -16895,6 +16896,8 @@ TEST(cli_hook_augment_hermes_dialect_contract) {
     ASSERT(strstr(yyjson_get_str(context), "not secondary hypotheses") != NULL);
     ASSERT(strstr(yyjson_get_str(context), "site_callee may be an alias of the canonical target") != NULL);
     ASSERT(strstr(yyjson_get_str(context), "actual edges at each requested depth") != NULL);
+    ASSERT(strstr(yyjson_get_str(context), "max_lines=80") != NULL);
+    ASSERT(strstr(yyjson_get_str(context), "site_file:site_line") != NULL);
     ASSERT(strstr(yyjson_get_str(context), "No search_graph for that root unless ambiguous") != NULL);
     ASSERT(strstr(yyjson_get_str(context), "nodes whose next hops are claimed") != NULL);
     ASSERT(strstr(yyjson_get_str(context), "not a hop") != NULL);
