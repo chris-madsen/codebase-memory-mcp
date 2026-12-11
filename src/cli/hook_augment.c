@@ -1801,13 +1801,13 @@ static char *ha_lifecycle_json_from_root(cbm_mcp_server_t *srv, yyjson_val *root
     if (dialect == HA_DIALECT_HERMES) {
         guidance = "Use the codebase-memory skill. Call visible functions directly; "
                    "only deferred catalog entries need the bridge. "
-                   "Definitions: batch exact names via search_graph. Answer from verified_start_lines; "
-                   "batch snippets only for missing/ambiguous declarations. "
-                   "Calls: trace_path(include_source=true); batch one context=0 search for named hypotheses/aliases; no secondary traces. "
-                   "Batch coverage and narrow callsite gaps, not secondary bodies. "
-                   "Reuse verified source. Native read/grep only if CBM lacks evidence. "
-                   "Never guess paths/QNs. Coverage for edges, absence, completeness or uncertainty, not verified positives. "
-                   "Cite edge site_file:site_line. Clean coverage is not proof of completeness. Qualify gaps; follow pages.";
+                   "Definitions: batch exact names via search_graph; reuse verified_start_lines. "
+                   "Batch snippets only for missing/ambiguous declarations. Return requested QNs/kinds/files. "
+                   "Calls: trace_path(include_source=true); batch context=0 search for named hypotheses/aliases; no secondary traces. "
+                   "Batch coverage + callsite gaps, not bodies. "
+                   "Native read/grep only if CBM lacks evidence. "
+                   "Never guess paths/QNs. Coverage: edges/absence/completeness/uncertainty, not verified positives. "
+                   "Cite all requested hops/gaps: site_file:site_line. Coverage not proof of completeness. Qualify gaps; follow pages.";
     }
     if (project && !drop_ancestor) {
         char safe_project[HA_METADATA_CAP];
