@@ -11153,8 +11153,6 @@ TEST(tool_trace_path_unresolved_outbound_source) {
                   "{\"caller\":\"test-project.Target\",\"line\":3,\"leaf\":\"load\","
                   "\"reason\":\"method_not_in_registry\"},"
                   "{\"caller\":\"test-project.Other\",\"line\":4,\"leaf\":\"unrelated\","
-                  "\"reason\":\"local_callable_unresolved\"},"
-                  "{\"caller\":\"test-project.Caller\",\"line\":4,\"leaf\":\"wrong_range\","
                   "\"reason\":\"local_callable_unresolved\"}]"
     };
     cbm_project_t proj = {0};
@@ -11228,6 +11226,8 @@ TEST(tool_trace_path_unresolved_outbound_source) {
         "{\"caller\":\"test-project.Target\",\"line\":3,\"leaf\":\"load\",\"reason\":\"method_not_in_registry\"}]",
         "[{\"caller\":\"test-project.Caller\",\"line\":2,\"leaf\":\"bad\",\"reason\":\"local_callable_unresolved\",\"truncated\":\"true\"},"
         "{\"caller\":\"test-project.Target\",\"line\":3,\"leaf\":\"load\",\"reason\":\"method_not_in_registry\"}]",
+        "[{\"caller\":\"test-project.Caller\",\"line\":4,\"leaf\":\"wrong_range\",\"reason\":\"local_callable_unresolved\"},"
+        "{\"caller\":\"test-project.Target\",\"line\":3,\"leaf\":\"load\",\"reason\":\"method_not_in_registry\"}]",
         "[]"
     };
     for (size_t i = 0; i < sizeof(bad_details) / sizeof(bad_details[0]); i++) {
@@ -11243,7 +11243,7 @@ TEST(tool_trace_path_unresolved_outbound_source) {
         yyjson_val *gaps = yyjson_obj_get(root, "unresolved_outbound_callsites");
         ASSERT_TRUE(yyjson_is_true(yyjson_obj_get(root, "unresolved_outbound_callsites_partial")));
         ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(root, "callees_total_relation")), "unknown");
-        if (i < 4) {
+        if (i < 5) {
             ASSERT_EQ(yyjson_arr_size(gaps), 1U);
             ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(yyjson_arr_get(gaps, 0), "leaf")), "load");
         } else {
@@ -11251,8 +11251,40 @@ TEST(tool_trace_path_unresolved_outbound_source) {
         }
         yyjson_doc_free(doc); free(inner); free(response);
     }
-    meta.generation = "stale-generation";
+    /* The budget transition adds truncation metadata. Use a sufficiently
+     * long resolved preview to create a real gap-only budget interval. */
+    fp = fopen(path, "w");
+    ASSERT_NOT_NULL(fp);
+    fputs("package main\nfunc Caller() { Target(); proc() } // ", fp);
+    for (int i = 0; i < 180; i++) fputc('x', fp);
+    fputs("\nfunc Target() { lazy.load() }\nfunc Other() { unrelated() }\n", fp);
+    fclose(fp);
+    ASSERT_EQ(record_main_go_hash(st, tmp, true, true), CBM_STORE_OK);
     ASSERT_EQ(cbm_store_coverage_replace_ex(st, project, &row, 1, &meta), CBM_STORE_OK);
+    bool kept_gaps = false;
+    for (int tokens = 128; tokens <= 1024 && !kept_gaps; tokens++) {
+        char bounded[512];
+        snprintf(bounded, sizeof(bounded),
+                 "{\"project\":\"test-project\",\"function_name\":\"Caller\","
+                 "\"direction\":\"outbound\",\"depth\":2,\"include_source\":true,"
+                 "\"format\":\"json\",\"max_output_tokens\":%d}", tokens);
+        char *reply = cbm_mcp_handle_tool(srv, "trace_path", bounded);
+        char *text = extract_text_content(reply);
+        yyjson_doc *bounded_doc = yyjson_read(text, strlen(text), 0);
+        ASSERT_NOT_NULL(bounded_doc);
+        yyjson_val *bounded_root = yyjson_doc_get_root(bounded_doc);
+        kept_gaps = yyjson_arr_size(yyjson_obj_get(bounded_root, "unresolved_outbound_callsites")) == 2 &&
+                    !yyjson_obj_get(bounded_root, "verified_callsites") &&
+                    yyjson_is_true(yyjson_obj_get(bounded_root, "callsite_source_partial"));
+        yyjson_doc_free(bounded_doc); free(text); free(reply);
+    }
+    ASSERT_TRUE(kept_gaps);
+
+    meta.generation = "stale-generation";
+    cbm_coverage_row_t stale = row;
+    stale.detail = "[{\"caller\":\"test-project.Other\",\"line\":4,\"leaf\":\"unrelated\","
+                   "\"reason\":\"local_callable_unresolved\"}]";
+    ASSERT_EQ(cbm_store_coverage_replace_ex(st, project, &stale, 1, &meta), CBM_STORE_OK);
     char *response = cbm_mcp_handle_tool(srv, "trace_path", args);
     char *inner = extract_text_content(response);
     ASSERT_NOT_NULL(inner);
@@ -11261,6 +11293,7 @@ TEST(tool_trace_path_unresolved_outbound_source) {
     yyjson_val *root = yyjson_doc_get_root(doc);
     ASSERT_NULL(yyjson_obj_get(root, "unresolved_outbound_callsites"));
     ASSERT_TRUE(yyjson_is_true(yyjson_obj_get(root, "unresolved_outbound_callsites_partial")));
+    ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(root, "callees_total_relation")), "unknown");
     yyjson_doc_free(doc); free(inner); free(response);
     cbm_project_free_fields(&proj);
     cbm_mcp_server_free(srv);

@@ -11493,6 +11493,14 @@ static void trace_coverage_match_site(trace_coverage_match_t *match, const char 
     int64_t raw_line = yyjson_is_int(line_val) ? yyjson_get_sint(line_val) : 0;
     bool valid_line = yyjson_is_int(line_val) && raw_line > 0 && raw_line <= INT_MAX;
     int line = valid_line ? (int)raw_line : 0;
+    /* Inconsistent coordinates cannot prove the absence of a source gap. */
+    if (match->gaps && caller_node &&
+        (!caller_node->file_path || strcmp(caller_node->file_path, rel_path) != 0 ||
+         !valid_line || line < caller_node->start_line || line > caller_node->end_line)) {
+        match->gaps->partial = true;
+        match->unresolved_out = true;
+        return;
+    }
     /* The producer joins the exact byte span to the extractor's innermost
      * caller. Check its file and source range too; never match a containing
      * factory merely because its range overlaps. */
@@ -11634,6 +11642,7 @@ static bool trace_coverage_meta_available(cbm_store_t *store, const char *projec
         if (!current) {
             (*gaps)->partial = true;
             *gaps = NULL;
+            available = false;
         }
     }
     cbm_store_coverage_meta_clear(&meta);
@@ -12105,6 +12114,7 @@ static char *handle_trace_call_path(cbm_mcp_server_t *srv, const char *args) {
     trace_sources_t sources = {0};
     bool emit_sources = include_source;
     bool emit_root_source = include_source;
+    bool emit_gaps = gap_evidence && gap_evidence->count > 0;
     if (include_source) {
         trace_edge_context_t out_ctx = {
             .full = &tr_out, .roots = nodes, .root_count = node_count, .inbound = false};
@@ -12127,6 +12137,7 @@ render_trace_output:;
     bool edge_data_saturated = tr_out.edges_truncated || tr_in.edges_truncated;
     bool trace_truncated =
         more_rows || engine_saturated || edge_data_saturated || output_budget_hit;
+    bool recorded_rows_complete = !have_cursor && !more_rows && !engine_saturated;
     char next_tok[192] = "";
     /* Never mint a cursor under a "legacy" generation (no staleness
      * detection); the truncated flag + raise-limit hint still fire below. */
@@ -12252,15 +12263,15 @@ render_trace_output:;
         }
         if (include_evidence && emit_optional_fields) {
             cbm_tree_scalar_int(&sb, "depth", depth);
-            cbm_tree_scalar_bool(&sb, "recorded_rows_complete", !have_cursor && !trace_truncated);
+            cbm_tree_scalar_bool(&sb, "recorded_rows_complete", recorded_rows_complete);
             if (!trace_truncated) cbm_tree_scalar_bool(&sb, "has_more", false);
-            if (!have_cursor && !trace_truncated && (unresolved_out || unresolved_in))
+            if (recorded_rows_complete && (unresolved_out || unresolved_in))
                 cbm_tree_scalar_str(&sb, "coverage_note", "All recorded rows returned; unknown totals are source coverage gaps, not pagination. Verify gaps; repeating this trace cannot resolve them.");
         }
         if (emit_root_source && sources.root_source[0])
             cbm_tree_scalar_str(&sb, "verified_root_source", sources.root_source);
         if (include_source) trace_sources_tree(&sb, &sources, emit_sources);
-        if (gap_evidence) trace_gaps_tree(&sb, gap_evidence, emit_sources);
+        if (gap_evidence) trace_gaps_tree(&sb, gap_evidence, emit_gaps);
         if (trace_truncated) {
             cbm_tree_scalar_bool(&sb, "truncated", true);
             cbm_tree_scalar_bool(&sb, "has_more", more_rows);
@@ -12367,15 +12378,15 @@ render_trace_output:;
         }
         if (include_evidence && emit_optional_fields) {
             yyjson_mut_obj_add_int(doc, root, "depth", depth);
-            yyjson_mut_obj_add_bool(doc, root, "recorded_rows_complete", !have_cursor && !trace_truncated);
+            yyjson_mut_obj_add_bool(doc, root, "recorded_rows_complete", recorded_rows_complete);
             if (!trace_truncated) yyjson_mut_obj_add_bool(doc, root, "has_more", false);
-            if (!have_cursor && !trace_truncated && (unresolved_out || unresolved_in))
+            if (recorded_rows_complete && (unresolved_out || unresolved_in))
                 yyjson_mut_obj_add_str(doc, root, "coverage_note", "All recorded rows returned; unknown totals are source coverage gaps, not pagination. Verify gaps; repeating this trace cannot resolve them.");
         }
         if (emit_root_source && sources.root_source[0])
             yyjson_mut_obj_add_strcpy(doc, root, "verified_root_source", sources.root_source);
         if (include_source) trace_sources_json(doc, root, &sources, emit_sources);
-        if (gap_evidence) trace_gaps_json(doc, root, gap_evidence, emit_sources);
+        if (gap_evidence) trace_gaps_json(doc, root, gap_evidence, emit_gaps);
         if (trace_truncated) {
             yyjson_mut_obj_add_bool(doc, root, "truncated", true);
             yyjson_mut_obj_add_bool(doc, root, "has_more", more_rows);
@@ -12424,6 +12435,11 @@ render_trace_output:;
         output_budget_hit = true;
         if (emit_sources) {
             emit_sources = false;
+            goto render_trace_output;
+        }
+        /* Preserve gap evidence after dropping resolved previews. */
+        if (emit_gaps) {
+            emit_gaps = false;
             goto render_trace_output;
         }
         if (emit_possibles && possibles.items.count > 0) {
