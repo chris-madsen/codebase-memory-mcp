@@ -16892,6 +16892,9 @@ TEST(cli_hook_augment_hermes_dialect_contract) {
     ASSERT(strstr(yyjson_get_str(context), "relevant scopes") != NULL);
     ASSERT(strstr(yyjson_get_str(context), "not proof of completeness") != NULL);
     ASSERT(strstr(yyjson_get_str(context), "trace_path for calls") != NULL);
+    ASSERT(strstr(yyjson_get_str(context), "not secondary hypotheses") != NULL);
+    ASSERT(strstr(yyjson_get_str(context), "site_callee may be an alias of the canonical target") != NULL);
+    ASSERT(strstr(yyjson_get_str(context), "actual edges at each requested depth") != NULL);
     ASSERT_EQ(yyjson_obj_size(root), 1U);
     ASSERT_NULL(yyjson_obj_get(root, "additionalContext"));
     ASSERT_NULL(yyjson_obj_get(root, "hookSpecificOutput"));
