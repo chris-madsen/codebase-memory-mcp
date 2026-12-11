@@ -1785,7 +1785,7 @@ static char *ha_lifecycle_json_from_root(cbm_mcp_server_t *srv, yyjson_val *root
                                : "";
     const char *guidance =
         "Router: scout=Tier 1 quick, verify=Tier 2 verification, auditor=Tier 3 full graph verification. "
-        "Use search_graph for symbols not yet identified, trace_path for known calls, source read/grep for verification. "
+        "Start named calls with trace_path(short name or QN, include_source=true), not search_graph. Use search_graph for unknown/ambiguous symbols; search_code(mode=lines) for narrow source verification. "
         "Coverage: check_index_coverage once for material graph evidence (exact symbols, paths; "
         "scopes for negative/exhaustive claims). Verify relevant missed ranges; qualify gaps. "
         "Reuse verified source and generation; batch independent checks.";
