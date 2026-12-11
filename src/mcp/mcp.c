@@ -11444,6 +11444,16 @@ static void trace_coverage_match_site(trace_coverage_match_t *match, const char 
     int64_t raw_line = yyjson_is_int(line_val) ? yyjson_get_sint(line_val) : 0;
     bool valid_line = yyjson_is_int(line_val) && raw_line > 0 && raw_line <= INT_MAX;
     int line = valid_line ? (int)raw_line : 0;
+    /* An exact caller with impossible source coordinates is inconsistent
+     * metadata, not proof of no gaps. Keep the legacy non-preview contract,
+     * but never certify opt-in evidence for this damaged caller. */
+    if (match->gaps && caller_node &&
+        (!caller_node->file_path || strcmp(caller_node->file_path, rel_path) != 0 ||
+         !valid_line || line < caller_node->start_line || line > caller_node->end_line)) {
+        match->gaps->partial = true;
+        match->unresolved_out = true;
+        return;
+    }
     /* The producer joins the exact byte span to the extractor's innermost
      * caller. Check its file and source range too; never match a containing
      * factory merely because its range overlaps. */
@@ -11585,6 +11595,7 @@ static bool trace_coverage_meta_available(cbm_store_t *store, const char *projec
         if (!current) {
             (*gaps)->partial = true;
             *gaps = NULL;
+            available = false;
         }
     }
     cbm_store_coverage_meta_clear(&meta);
@@ -12055,6 +12066,7 @@ static char *handle_trace_call_path(cbm_mcp_server_t *srv, const char *args) {
     const char *in_relation = unresolved_in ? "unknown" : (tr_in.truncated ? "gte" : "eq");
     trace_sources_t sources = {0};
     bool emit_sources = include_source;
+    bool emit_gaps = gap_evidence != NULL && gap_evidence->count > 0;
     if (include_source) {
         trace_edge_context_t out_ctx = {
             .full = &tr_out, .roots = nodes, .root_count = node_count, .inbound = false};
@@ -12201,7 +12213,7 @@ render_trace_output:;
             }
         }
         if (include_source) trace_sources_tree(&sb, &sources, emit_sources);
-        if (gap_evidence) trace_gaps_tree(&sb, gap_evidence, emit_sources);
+        if (gap_evidence) trace_gaps_tree(&sb, gap_evidence, emit_gaps);
         if (trace_truncated) {
             cbm_tree_scalar_bool(&sb, "truncated", true);
             cbm_tree_scalar_bool(&sb, "has_more", more_rows);
@@ -12307,7 +12319,7 @@ render_trace_output:;
                                  include_evidence && emit_optional_fields, &in_edge_ctx));
         }
         if (include_source) trace_sources_json(doc, root, &sources, emit_sources);
-        if (gap_evidence) trace_gaps_json(doc, root, gap_evidence, emit_sources);
+        if (gap_evidence) trace_gaps_json(doc, root, gap_evidence, emit_gaps);
         if (trace_truncated) {
             yyjson_mut_obj_add_bool(doc, root, "truncated", true);
             yyjson_mut_obj_add_bool(doc, root, "has_more", more_rows);
@@ -12351,6 +12363,12 @@ render_trace_output:;
         output_budget_hit = true;
         if (emit_sources) {
             emit_sources = false;
+            goto render_trace_output;
+        }
+        /* A gap identifies precisely the source the graph cannot explain.
+         * Drop redundant resolved previews before discarding gap evidence. */
+        if (emit_gaps) {
+            emit_gaps = false;
             goto render_trace_output;
         }
         if (emit_possibles && possibles.items.count > 0) {
