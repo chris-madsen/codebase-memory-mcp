@@ -4321,6 +4321,27 @@ TEST(tslsp_non_null_assertion) {
 
 /* ── More crash safety ─────────────────────────────────────────────────────── */
 
+/* Computed access has its own AST field. Literal and literal-typed keys
+ * resolve, while an arbitrary string must not select a same-named property. */
+TEST(tslsp_computed_member_exact_key) {
+    CBMFileResult *r = extract_ts("class Worker { run(): void {} }\n"
+                                  "class Other { run(): void {} }\n"
+                                  "interface Bag { entry: Worker; key: Other }\n"
+                                  "function direct(b: Bag) { b.entry.run(); }\n"
+                                  "function literal(b: Bag) { b['entry'].run(); }\n"
+                                  "function typed(b: Bag, k: 'entry') { b[k].run(); }\n"
+                                  "function unknownKey(b: Bag, key: string) { b[key].run(); }\n");
+    ASSERT_NOT_NULL(r);
+    ASSERT_GTE(require_resolved(r, ".direct", ".Worker.run"), 0);
+    ASSERT_GTE(require_resolved(r, ".literal", ".Worker.run"), 0);
+    ASSERT_GTE(require_resolved(r, ".typed", ".Worker.run"), 0);
+    ASSERT_EQ(find_resolved(r, ".unknownKey", ".run"), -1);
+    ASSERT_EQ(find_resolved(r, ".literal", ".Other.run"), -1);
+    ASSERT_EQ(find_resolved(r, ".typed", ".Other.run"), -1);
+    cbm_free_result(r);
+    PASS();
+}
+
 TEST(tslsp_nocrash_index_signature_dynamic) {
     CBMFileResult *r =
         extract_ts("interface Bag { [k: string]: number; }\n"
@@ -5809,6 +5830,7 @@ SUITE(ts_lsp) {
     RUN_TEST(tslsp_non_null_assertion);
 
     /* More crash safety */
+    RUN_TEST(tslsp_computed_member_exact_key);
     RUN_TEST(tslsp_nocrash_index_signature_dynamic);
     RUN_TEST(tslsp_nocrash_recursive_generic);
 

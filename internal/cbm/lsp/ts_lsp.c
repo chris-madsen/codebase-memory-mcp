@@ -2360,8 +2360,7 @@ const CBMType *ts_eval_expr_type(TSLSPContext *ctx, TSNode node) {
                 result = parse_ts_type_text(ctx->arena, text, ctx->module_qn);
             }
         }
-    } else if (strcmp(kind, "member_expression") == 0 ||
-               strcmp(kind, "subscript_expression") == 0) {
+    } else if (strcmp(kind, "member_expression") == 0) {
         TSNode obj = ts_node_child_by_field_name(node, "object", TS_LSP_FIELD_LEN("object"));
         TSNode prop = ts_node_child_by_field_name(node, "property", TS_LSP_FIELD_LEN("property"));
         if (!ts_node_is_null(obj) && !ts_node_is_null(prop)) {
@@ -2369,6 +2368,29 @@ const CBMType *ts_eval_expr_type(TSLSPContext *ctx, TSNode node) {
             char *pname = node_text(ctx, prop);
             if (pname)
                 result = lookup_member_type(ctx, recv, pname);
+        }
+    } else if (strcmp(kind, "subscript_expression") == 0) {
+        /* The grammar calls the computed operand "index", not "property".
+         * Only a proven string key can identify a named member; never use the
+         * source spelling of a dynamic variable as its property name. */
+        TSNode obj = ts_node_child_by_field_name(node, "object", TS_LSP_FIELD_LEN("object"));
+        TSNode index = ts_node_child_by_field_name(node, "index", TS_LSP_FIELD_LEN("index"));
+        if (!ts_node_is_null(obj) && !ts_node_is_null(index)) {
+            const CBMType *recv = ts_eval_expr_type(ctx, obj);
+            if (strcmp(ts_node_type(index), "string") == 0) {
+                char *key = node_text(ctx, index);
+                size_t len = key ? strlen(key) : 0;
+                /* Do not interpret escape sequences without a JS decoder. */
+                if (len >= 2 && (key[0] == '"' || key[0] == '\'') &&
+                    key[len - 1] == key[0] && !strchr(key, '\\') &&
+                    !strchr(key, '\n') && !strchr(key, '\r')) {
+                    key[len - 1] = '\0';
+                    result = lookup_member_type(ctx, recv, key + 1);
+                }
+            } else {
+                const CBMType *key = ts_eval_expr_type(ctx, index);
+                result = eval_indexed_access(ctx, recv, key);
+            }
         }
     } else if (strcmp(kind, "new_expression") == 0) {
         const CBMType *nt = ts_new_expression_type(ctx, node);
