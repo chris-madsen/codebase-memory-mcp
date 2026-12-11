@@ -19118,6 +19118,55 @@ static void search_line_context_collect(cbm_store_t *store, const char *project,
     }
 }
 
+/* The matching line is already present in rows. For tree output only, factor
+ * it out of each verified context window if all bytes can be reconstructed
+ * exactly. Keep the line ending in after_match (including CRLF or no final
+ * newline); never synthesize source or reference a clipped/unverified row.
+ * The JSON representation remains unchanged for machine consumers. */
+static bool search_line_context_fragments(const grep_match_t *raw, int start, int count,
+                                          const search_line_context_t *contexts,
+                                          yyjson_mut_doc *doc, yyjson_mut_val *root) {
+    if (!contexts || count <= 0) return false;
+    yyjson_mut_val *windows = yyjson_mut_arr(doc);
+    if (!windows) return false;
+    for (int i = 0; i < count; i++) {
+        const search_line_context_t *c = &contexts[i];
+        const grep_match_t *r = &raw[i];
+        if (!c->text) continue;
+        if (r->content_truncated ||
+            r->line < c->start_line || r->line > c->end_line) return false;
+        const char *line = c->text;
+        for (int n = c->start_line; n < r->line; n++) {
+            const char *end = strchr(line, '\n');
+            if (!end) return false;
+            line = end + 1;
+        }
+        const char *end = strchr(line, '\n');
+        if (!end) end = line + strlen(line);
+        const char *trimmed = end;
+        while (trimmed > line && trimmed[-1] == '\r') trimmed--;
+        size_t match_len = strlen(r->content);
+        if (match_len != (size_t)(trimmed - line) ||
+            memcmp(line, r->content, match_len) != 0) return false;
+        yyjson_mut_val *v = yyjson_mut_obj(doc);
+        if (!v ||
+            !yyjson_mut_obj_add_int(doc, v, "row_offset", start + i) ||
+            !yyjson_mut_obj_add_int(doc, v, "start_line", c->start_line) ||
+            !yyjson_mut_obj_add_int(doc, v, "end_line", c->end_line) ||
+            !yyjson_mut_obj_add_bool(doc, v, "content_verified", true) ||
+            !yyjson_mut_obj_add_strncpy(doc, v, "before_match", c->text,
+                                      (size_t)(line - c->text)) ||
+            !yyjson_mut_obj_add_str(doc, v, "after_match", trimmed) ||
+            !yyjson_mut_arr_append(windows, v)) return false;
+    }
+    if (!yyjson_mut_arr_size(windows)) return false;
+    (void)yyjson_mut_obj_remove_key(root, "source_context");
+    return yyjson_mut_obj_add_str(doc, root, "source_context_rule",
+        "source = before_match + rows[row_offset-offset].content + after_match; "
+        "exact matching line is in rows; preserve line endings") &&
+        yyjson_mut_obj_add_val(doc, root, "source_context", windows);
+}
+
 /* The lines view preserves the raw preview continuation contract. Ordinary
  * complete lines need only file/line/content; clipped lines carry byte bounds
  * in a separate table so the common case stays compact. */
@@ -19212,10 +19261,27 @@ static char *search_lines_payload(const grep_match_t *raw, int total, int start,
         if (partial) yyjson_mut_obj_add_bool(doc, root, "source_context_partial", true);
     }
     char *json = yy_doc_to_str(doc);
-    yyjson_mut_doc_free(doc);
-    if (!json || json_format) return json;
+    if (!json || json_format) {
+        yyjson_mut_doc_free(doc);
+        return json;
+    }
     char *metadata = cbm_json_to_tree(json);
     free(json);
+    if (metadata && radius > 0 &&
+        search_line_context_fragments(raw, start, count, contexts, doc, root)) {
+        char *compact_json = yy_doc_to_str(doc);
+        char *compact = compact_json ? cbm_json_to_tree(compact_json) : NULL;
+        free(compact_json);
+        /* Adaptive: avoid a new representation for short/singleton results
+         * where its explanatory rule would cost more than the saved bytes. */
+        if (compact && strlen(compact) + 64U < strlen(metadata)) {
+            free(metadata);
+            metadata = compact;
+        } else {
+            free(compact);
+        }
+    }
+    yyjson_mut_doc_free(doc);
     if (!metadata) return NULL;
     cbm_sb_t sb;
     cbm_sb_init(&sb);
