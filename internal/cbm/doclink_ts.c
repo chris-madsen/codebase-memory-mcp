@@ -31,7 +31,7 @@
  *   N path first last    a namespace body, path dotted from the file's top
  *                        level, with its lines; the persisted blob keeps
  *                        "N path" (cbm_doclink_ts_portable_scope)
- *   V name line first last  a function or class declared inside a function
+ *   V name line first last [qn]  a function or class declared inside a function
  *                        body: its line and the body's lines (where it is
  *                        visible); only the file's own references read it, so
  *                        the persisted blob drops it
@@ -777,11 +777,17 @@ static void ts_put_nested(ts_walk_t *w, TSNode decl, const ts_scope_t *in) {
     ts_sb_field(w->sb, num, strlen(num));
     snprintf(num, sizeof(num), "%u", in->last);
     ts_sb_field(w->sb, num, strlen(num));
+    const char *local_name = cbm_node_text(w->ctx->arena, name, w->ctx->source);
+    const char *qn = cbm_js_ts_local_callable_qn(w->ctx->arena, decl, w->ctx->language,
+                                                  w->ctx->module_qn, local_name);
+    if (qn) {
+        ts_sb_field(w->sb, qn, strlen(qn));
+    }
 }
 
 /* V records: every function or class declared inside a function body, with
- * its line and the body's lines (the scope it is visible in). The graph gives
- * such a declaration a file-level qualified name. One cursor walk over the
+ * its line, the body's lines and its exact local callable QN when available.
+ * One cursor walk over the
  * tree; the stack holds the function bodies around the current node. */
 static void ts_walk_nested(ts_walk_t *w, TSNode root) {
     int cap = CBM_SZ_64;
