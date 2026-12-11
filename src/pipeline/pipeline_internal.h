@@ -736,6 +736,13 @@ void cbm_pipeline_spill_close(cbm_pipeline_ctx_t *ctx);
 const cbm_gbuf_node_t *cbm_pipeline_file_node(const cbm_gbuf_t *gbuf, const char *project,
                                               const char *rel);
 
+/* Only if an already-resolved IMPORTS edge names the same lexical identifier
+ * and directly targets the parser-proven exported definition's file. Allows
+ * a strictly evidenced fallback, never an unrelated project-wide guess. */
+bool cbm_pxc_direct_named_import_proven(const cbm_gbuf_t *gbuf, const char *project,
+                                        const char *rel, const char *local_name,
+                                        const char *candidate_qn);
+
 /* Transcode an ObjectScript Studio Export XML file and compose every generated
  * UDL class into one cacheable result. The returned result owns all child
  * extraction arenas and is released with the ordinary cbm_free_result(). */
