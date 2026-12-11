@@ -11300,6 +11300,11 @@ TEST(tool_trace_path_edge_details_use_canonical_predecessor) {
          .target_id = caller_id,
          .type = "CALLS",
          .properties_json = "{\"line\":12,\"strategy\":\"lsp_ts_import\",\"confidence\":0.95}"},
+        {.project = project,
+         .source_id = outer_id,
+         .target_id = root_id,
+         .type = "HTTP_CALLS",
+         .properties_json = "{\"line\":23}"},
     };
     for (size_t i = 0; i < sizeof(edges) / sizeof(edges[0]); i++) {
         ASSERT_GT(cbm_store_insert_edge(store, &edges[i]), 0);
@@ -11348,6 +11353,27 @@ TEST(tool_trace_path_edge_details_use_canonical_predecessor) {
     ASSERT_NOT_NULL(strstr(inner, "trace-predecessor.outer CALLS 12"));
     ASSERT_NOT_NULL(strstr(inner, "trace-predecessor.caller CALLS 4"));
     ASSERT_NOT_NULL(strstr(inner, "not all paths"));
+    free(inner);
+    free(response);
+
+    /* Non-CALLS edges also retain recorded source lines (e.g. shell HTTP_CALLS). */
+    response = cbm_mcp_handle_tool(
+        srv, "trace_path",
+        "{\"project\":\"trace-predecessor\",\"function_name\":\"outer\","
+        "\"direction\":\"outbound\",\"edge_types\":[\"HTTP_CALLS\"],"
+        "\"include_evidence\":true,\"format\":\"json\"}");
+    inner = extract_text_content(response);
+    ASSERT_NOT_NULL(inner);
+    doc = yyjson_read(inner, strlen(inner), 0);
+    ASSERT_NOT_NULL(doc);
+    yyjson_val *callees = yyjson_obj_get(yyjson_doc_get_root(doc), "callees");
+    ASSERT_NOT_NULL(callees);
+    row = trace_grouped_row_named(callees, "root", NULL);
+    ASSERT_NOT_NULL(row);
+    ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(row, 4)), outer.qualified_name);
+    ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(row, 5)), "HTTP_CALLS");
+    ASSERT_EQ(yyjson_get_int(yyjson_arr_get(row, 6)), 23);
+    yyjson_doc_free(doc);
     free(inner);
     free(response);
     cbm_mcp_server_free(srv);
