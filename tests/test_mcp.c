@@ -16358,6 +16358,53 @@ TEST(search_code_invalid_regex_errors_issue283) {
 
 /* issue #282: a literal '|' under regex=false is a silent 0-match trap. It must
  * now be surfaced as a warning (and the result carries elapsed_ms). */
+TEST(search_code_lines_includes_classified_hits_and_pages) {
+    char tmp[256];
+    cbm_mcp_server_t *srv = setup_snippet_server(tmp, sizeof(tmp));
+    ASSERT_NOT_NULL(srv);
+    const char *args[] = {
+        "{\"project\":\"test-project\",\"pattern\":\"HandleRequest|ProcessOrder\","
+        "\"regex\":true,\"mode\":\"lines\",\"raw_limit\":1,\"format\":\"json\"}",
+        "{\"project\":\"test-project\",\"pattern\":\"HandleRequest|ProcessOrder\","
+        "\"regex\":true,\"mode\":\"lines\",\"raw_limit\":1,\"raw_offset\":1,\"format\":\"json\"}"
+    };
+    for (int page = 0; page < 2; page++) {
+        char *response = cbm_mcp_handle_tool(srv, "search_code", args[page]);
+        ASSERT_NOT_NULL(response);
+        char *inner = extract_text_content(response);
+        ASSERT_NOT_NULL(inner);
+        yyjson_doc *doc = yyjson_read(inner, strlen(inner), 0);
+        ASSERT_NOT_NULL(doc);
+        yyjson_val *root = yyjson_doc_get_root(doc);
+        ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(root, "scan_scope")), "indexed_files");
+        ASSERT_EQ(yyjson_get_int(yyjson_obj_get(root, "total")), 2);
+        ASSERT_EQ(yyjson_get_int(yyjson_obj_get(root, "offset")), page);
+        yyjson_val *rows = yyjson_obj_get(root, "rows");
+        ASSERT_EQ(yyjson_arr_size(rows), 1U);
+        yyjson_val *row = yyjson_arr_get(rows, 0);
+        ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(row, 0)), "main.go");
+        ASSERT_EQ(yyjson_get_int(yyjson_arr_get(row, 1)), page ? 7 : 3);
+        ASSERT_NOT_NULL(strstr(yyjson_get_str(yyjson_arr_get(row, 2)),
+                               page ? "ProcessOrder" : "HandleRequest"));
+        ASSERT_EQ(yyjson_get_bool(yyjson_obj_get(root, "has_more")), page == 0);
+        if (!page) ASSERT_EQ(yyjson_get_int(yyjson_obj_get(root, "next_offset")), 1);
+        ASSERT_NULL(yyjson_obj_get(root, "clipped_lines"));
+        yyjson_doc_free(doc); free(inner); free(response);
+    }
+    char *response = cbm_mcp_handle_tool(srv, "search_code",
+        "{\"project\":\"test-project\",\"pattern\":\"HandleRequest\","
+        "\"mode\":\"lines\",\"path_filter\":\"no-such-file\"}");
+    ASSERT_NOT_NULL(response);
+    char *inner = extract_text_content(response);
+    ASSERT_NOT_NULL(inner);
+    ASSERT_NOT_NULL(strstr(inner, "total: 0"));
+    ASSERT_NOT_NULL(strstr(inner, "indexed_files"));
+    free(inner); free(response);
+    cbm_mcp_server_free(srv);
+    cleanup_snippet_dir(tmp);
+    PASS();
+}
+
 TEST(search_code_literal_pipe_warns_issue282) {
     char tmp[512];
     cbm_mcp_server_t *srv = setup_snippet_server(tmp, sizeof(tmp));
@@ -29695,6 +29742,7 @@ SUITE(mcp) {
     RUN_TEST(search_code_scoped_scan_skips_non_regular_indexed_paths);
     RUN_TEST(search_code_windows_scan_pins_utf8_output);
     RUN_TEST(search_code_invalid_regex_errors_issue283);
+    RUN_TEST(search_code_lines_includes_classified_hits_and_pages);
     RUN_TEST(search_code_literal_pipe_warns_issue282);
     RUN_TEST(search_code_reports_phase_timings_only_in_debug_mode);
     RUN_TEST(search_code_ampersand_accepted_issue272);
