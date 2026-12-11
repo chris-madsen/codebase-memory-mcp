@@ -748,7 +748,7 @@ static const tool_def_t TOOLS[] = {
      "\"mode\":{\"type\":\"string\","
      "\"enum\":[\"compact\",\"full\",\"files\",\"lines\"],\"default\":\"compact\",\"description\":\"lines: matching lines, raw_limit/raw_offset, no symbol expansion; full: bounded bodies.\"},"
      "\"context\":{\"type\":\"integer\",\"default\":0,\"minimum\":0,\"maximum\":200},"
-     "\"regex\":{\"type\":\"boolean\",\"default\":false,\"description\":\"Literal unless regex=true; use ( directly in literal mode.\"},"
+     "\"regex\":{\"type\":\"boolean\",\"description\":\"Default true in lines mode, false otherwise; set false for literal text.\"},"
      "\"debug\":{\"type\":\"boolean\",\"default\":false,"
      "\"description\":\"Phase timings.\"},"
      "\"limit\":{\"type\":\"integer\","
@@ -7552,6 +7552,45 @@ static bool coverage_add_scoped_sites(yyjson_mut_doc *doc, yyjson_mut_val *item,
     return true;
 }
 
+/* Only collapse a scope row when every recorded site is well-formed and
+ * demonstrably outside the requested exact caller/candidate selection.
+ * Never collapse empty, malformed, truncated or identity-less evidence. */
+static bool coverage_scope_outside_symbols(const cbm_coverage_row_t *row,
+                                           const CBMHashTable *symbols, size_t *count) {
+    if (!symbols || !row->kind || strcmp(row->kind, "unresolved_calls") != 0 ||
+        !row->detail) return false;
+    yyjson_doc *doc = yyjson_read(row->detail, strlen(row->detail), 0);
+    yyjson_val *sites = doc ? yyjson_doc_get_root(doc) : NULL;
+    bool outside = yyjson_is_arr(sites) && yyjson_arr_size(sites) > 0;
+    size_t i, n;
+    yyjson_val *site;
+    if (outside) {
+        yyjson_arr_foreach(sites, i, n, site) {
+            if (!yyjson_is_obj(site)) {
+                outside = false;
+                break;
+            }
+            yyjson_val *cv = yyjson_obj_get(site, "caller");
+            yyjson_val *tv = yyjson_obj_get(site, "candidate");
+            yyjson_val *tr = yyjson_obj_get(site, "truncated");
+            const char *caller = yyjson_get_str(cv);
+            const char *target = yyjson_get_str(tv);
+            if ((cv && (!caller || !caller[0] || yyjson_get_len(cv) != strlen(caller))) ||
+                (tv && (!target || !target[0] || yyjson_get_len(tv) != strlen(target))) ||
+                (tr && (!yyjson_is_bool(tr) || yyjson_get_bool(tr))) ||
+                (!caller && !target) ||
+                (caller && cbm_ht_has(symbols, caller)) ||
+                (target && cbm_ht_has(symbols, target))) {
+                outside = false;
+                break;
+            }
+        }
+    }
+    if (outside) *count = yyjson_arr_size(sites);
+    if (doc) yyjson_doc_free(doc);
+    return outside;
+}
+
 static void coverage_add_row_json(yyjson_mut_doc *doc, yyjson_mut_val *array,
                                   const cbm_coverage_row_t *row, const char *requested_path,
                                   bool diagnostics_full, const CBMHashTable *symbols,
@@ -7968,8 +8007,12 @@ static char *handle_check_index_coverage(cbm_mcp_server_t *srv, const char *args
         scope_offset = 0;
     }
     yyjson_mut_val *scope_results = yyjson_mut_arr(doc);
-    int scope_total = 0;
-    int scope_returned = 0;
+    int64_t scope_total = 0;
+    int64_t scope_recorded_total = 0;
+    int64_t scope_returned = 0;
+    bool compact_scopes = summary && symbols && generation_matches &&
+                          strcmp(recording_status, "complete") == 0;
+    int64_t page_end = (int64_t)scope_offset + scope_limit;
     if (scopes) {
         yyjson_arr_foreach(scopes, idx, max, value) {
             yyjson_mut_val *item = yyjson_mut_obj(doc);
@@ -7995,29 +8038,33 @@ static char *handle_check_index_coverage(cbm_mcp_server_t *srv, const char *args
                 yyjson_mut_obj_add_str(doc, item, "coverage_lookup", "error");
             }
             yyjson_mut_obj_add_int(doc, item, "total", row_count);
-            int flat_start = scope_total;
-            int flat_end = flat_start + row_count;
-            int page_start = scope_offset;
-            int page_end = scope_offset + scope_limit;
-            int start = page_start > flat_start ? page_start - flat_start : 0;
-            int end = page_end < flat_end ? page_end - flat_start : row_count;
-            if (start < 0) {
-                start = 0;
-            } else if (start > row_count) {
-                start = row_count;
-            }
-            if (end < start) {
-                end = start;
-            } else if (end > row_count) {
-                end = row_count;
-            }
-            int returned = end - start;
-            yyjson_mut_obj_add_int(doc, item, "returned", returned);
-            yyjson_mut_obj_add_bool(doc, item, "truncated", returned < row_count);
+            int detail_total = 0;
+            int returned = 0;
+            int outside_rows = 0;
+            uint64_t outside_sites = 0;
             yyjson_mut_val *entries = yyjson_mut_arr(doc);
-            for (int i = start; i < end; i++) {
-                coverage_add_row_json(doc, entries, &rows[i], NULL, diagnostics_full, symbols, summary);
+            for (int i = 0; i < row_count; i++) {
+                size_t sites = 0;
+                if (compact_scopes &&
+                    coverage_scope_outside_symbols(&rows[i], symbols, &sites)) {
+                    outside_rows++;
+                    outside_sites += sites;
+                    continue;
+                }
+                int64_t position = scope_total + detail_total++;
+                if (position >= scope_offset && position < page_end) {
+                    coverage_add_row_json(doc, entries, &rows[i], NULL,
+                                          diagnostics_full, symbols, summary);
+                    returned++;
+                }
             }
+            if (compact_scopes) {
+                yyjson_mut_obj_add_int(doc, item, "detail_total", detail_total);
+                yyjson_mut_obj_add_int(doc, item, "outside_symbol_scope_rows", outside_rows);
+                yyjson_mut_obj_add_uint(doc, item, "outside_symbol_scope_sites", outside_sites);
+            }
+            yyjson_mut_obj_add_int(doc, item, "returned", returned);
+            yyjson_mut_obj_add_bool(doc, item, "truncated", returned < detail_total);
             yyjson_mut_obj_add_val(doc, item, "entries", entries);
             const char *scope_status = !lookup_ok || !generation_matches ? "coverage_unavailable"
                                        : row_count > 0                   ? "known_gaps"
@@ -8027,16 +8074,21 @@ static char *handle_check_index_coverage(cbm_mcp_server_t *srv, const char *args
             yyjson_mut_obj_add_str(doc, item, "status", scope_status);
             cbm_store_free_coverage(rows, row_count);
             yyjson_mut_arr_add_val(scope_results, item);
-            scope_total += row_count;
+            scope_recorded_total += row_count;
+            scope_total += detail_total;
             scope_returned += returned;
         }
     }
     yyjson_mut_obj_add_val(doc, root, "scopes", scope_results);
+    if (compact_scopes) {
+        yyjson_mut_obj_add_int(doc, root, "scope_recorded_total", scope_recorded_total);
+        yyjson_mut_obj_add_str(doc, root, "scope_pagination", "detail rows; outside exact symbols aggregated");
+    }
     yyjson_mut_obj_add_int(doc, root, "scope_total", scope_total);
     yyjson_mut_obj_add_int(doc, root, "scope_returned", scope_returned);
     yyjson_mut_obj_add_bool(doc, root, "scope_truncated", scope_returned < scope_total);
-    yyjson_mut_obj_add_bool(doc, root, "has_more", scope_offset + scope_returned < scope_total);
-    if (scope_offset + scope_returned < scope_total) {
+    yyjson_mut_obj_add_bool(doc, root, "has_more", (int64_t)scope_offset + scope_returned < scope_total);
+    if ((int64_t)scope_offset + scope_returned < scope_total) {
         yyjson_mut_obj_add_int(doc, root, "next_offset", scope_offset + scope_returned);
     }
     yyjson_mut_obj_add_str(
@@ -18695,13 +18747,14 @@ static char *search_code_scan_error(search_scratch_t *scratch, const char *outpu
  * complete lines need only file/line/content; clipped lines carry byte bounds
  * in a separate table so the common case stays compact. */
 static char *search_lines_payload(const grep_match_t *raw, int total, int start, int count,
-                                  bool scoped, bool regex_warning, bool budget_hit,
+                                  bool scoped, bool use_regex, bool regex_warning, bool budget_hit,
                                   bool json_format) {
     yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
     if (!doc) return NULL;
     yyjson_mut_val *root = yyjson_mut_obj(doc);
     yyjson_mut_doc_set_root(doc, root);
     yyjson_mut_obj_add_str(doc, root, "scan_scope", scoped ? "indexed_files" : "filesystem_scan");
+    yyjson_mut_obj_add_str(doc, root, "pattern_mode", use_regex ? "regex" : "literal");
     yyjson_mut_obj_add_int(doc, root, "total", total);
     yyjson_mut_obj_add_int(doc, root, "offset", start);
     yyjson_mut_obj_add_int(doc, root, "returned", count);
@@ -18824,6 +18877,8 @@ static char *handle_search_code(cbm_mcp_server_t *srv, const char *args) {
             ? yyjson_obj_get(search_args_root, "raw_content_offset")
             : NULL;
     raw_content_offset_set = raw_content_offset_val && yyjson_is_int(raw_content_offset_val);
+    if (mode == SEARCH_MODE_LINES && search_args_root &&
+        !yyjson_obj_get(search_args_root, "regex")) use_regex = true;
     yyjson_doc_free(search_args_doc);
     int directory_limit = cbm_mcp_get_int_arg(args, "directory_limit", 20);
     if (directory_limit < 0) {
@@ -19199,11 +19254,11 @@ static char *handle_search_code(cbm_mcp_server_t *srv, const char *args) {
         free(format);
         int start = raw_offset < raw_count ? raw_offset : raw_count;
         int count = raw_stored_count;
-        char *payload = search_lines_payload(raw, raw_count, start, count, scoped,
+        char *payload = search_lines_payload(raw, raw_count, start, count, scoped, use_regex,
                                             pat_has_regex_syntax && !use_regex, false, json_format);
         while (payload && strlen(payload) > byte_budget && count > 0) {
             free(payload);
-            payload = search_lines_payload(raw, raw_count, start, --count, scoped,
+            payload = search_lines_payload(raw, raw_count, start, --count, scoped, use_regex,
                                            pat_has_regex_syntax && !use_regex, true, json_format);
         }
         bool over = payload && strlen(payload) > byte_budget;
