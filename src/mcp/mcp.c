@@ -604,22 +604,17 @@ static const tool_def_t TOOLS[] = {
      "\"required\":[\"project\"]}"},
 
     {"query_graph",
-     "Read-only Cypher: paths, aggregation, cross-service. "
-     "Totals may be lower bounds; follow next_cursor. "
-     "graph=missed: recorded gaps, not completeness. "
-     "get_graph_schema(diagnostics=full): properties.",
+     "Read-only Cypher. Follow next_cursor; totals may be lower bounds. graph=missed: recorded gaps. get_graph_schema(diagnostics=full): properties.",
      "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\",\"description\":\"Cypher "
      "query\"},\"project\":{\"type\":\"string\"},"
      "\"graph\":{\"type\":\"string\",\"enum\":[\"code\",\"missed\"],\"default\":\"code\","
      "\"description\":\"code graph (default) or missed coverage-gap file tree.\"},"
      "\"max_rows\":{\"type\":\"integer\","
      "\"description\":"
-     "\"Visible rows, max 99998; 0=legacy max. Evaluation "
-     "unchanged.\",\"minimum\":0,\"default\":200},"
+     "\"Visible rows; 0=legacy max. Evaluation unchanged.\",\"minimum\":0,\"default\":200},"
      "\"offset\":{\"type\":\"integer\",\"minimum\":0,\"default\":0,"
      "\"description\":\"Live paging; excludes cursor.\"},"
-     "\"cursor\":{\"type\":\"string\",\"description\":\"Snapshot paging; keep "
-     "query/project/graph; format/budget/max_rows may change.\"},"
+     "\"cursor\":{\"type\":\"string\",\"description\":\"Snapshot cursor; same query/project/graph; format/budget/max_rows may change.\"},"
      "\"max_output_tokens\":{\"type\":\"integer\",\"minimum\":128,\"maximum\":1000000,"
      "\"description\":\"Hard cap 4 UTF-8 bytes/token; whole rows.\"},"
      "\"format\":{\"type\":\"string\",\"enum\":[\"tree\",\"json\"],\"default\":\"tree\","
@@ -627,7 +622,7 @@ static const tool_def_t TOOLS[] = {
      "\"required\":[\"query\",\"project\"]}"},
 
     {"trace_path",
-     "Trace calls/data flow/services. Start with known short name or QN, no search_graph needed. Ambiguity returns candidates.",
+     "Trace calls/data/services from short name/QN; ambiguity returns candidates.",
      "{\"type\":\"object\",\"properties\":{\"function_name\":{\"type\":\"string\"},\"project\":{"
      "\"type\":\"string\"},\"direction\":{\"type\":\"string\",\"enum\":[\"inbound\",\"outbound\","
      "\"both\"],\"default\":\"both\"},\"depth\":{\"type\":\"integer\",\"default\":3,"
@@ -635,10 +630,8 @@ static const tool_def_t TOOLS[] = {
      "\"limit\":{\"type\":\"integer\",\"default\":100,\"minimum\":1,\"maximum\":5000,"
      "\"description\":\"Rows/page; gte = 5000-node ceiling.\"},"
      "\"max_output_tokens\":{\"type\":\"integer\",\"default\":3200,\"minimum\":128,"
-     "\"maximum\":1000000,\"description\":\"Cap 4 UTF-8 bytes/token. "
-     "Drop evidence/args before nearest rows.\"},"
-     "\"cursor\":{\"type\":\"string\",\"description\":\"Pass next_cursor with "
-     "same traversal args; budget may grow.\"},"
+     "\"maximum\":1000000,\"description\":\"4 bytes/token; drop evidence before nearest rows.\"},"
+     "\"cursor\":{\"type\":\"string\",\"description\":\"next_cursor; same traversal, budget may grow.\"},"
      "\"mode\":{"
      "\"type\":\"string\",\"enum\":[\"calls\",\"data_flow\",\"cross_service\",\"topology\","
      "\"deploy\",\"run\"],"
@@ -658,10 +651,9 @@ static const tool_def_t TOOLS[] = {
      "\"description\":\"tree: smaller direct/grouped; json: stable "
      "grouped tables.\"},"
      "\"include_evidence\":{\"type\":\"boolean\",\"default\":false,"
-     "\"description\":\"Resolver/confidence and one shortest-path edge "
-     "(via_qn, edge_type, site_line/file/callee). Not all paths.\"},"
+     "\"description\":\"One shortest-path edge per row (via_qn, edge_type, site_line/file/callee), confidence.\"},"
      "\"include_source\":{\"type\":\"boolean\",\"default\":false,"
-     "\"description\":\"Bounded hash-verified canonical callsite lines; implies include_evidence.\"}}, "
+     "\"description\":\"Hash-verified callsite lines; implies include_evidence.\"}}, "
      "\"required\":[\"function_name\",\"project\"]}"},
 
     {"get_code_snippet",
@@ -746,9 +738,9 @@ static const tool_def_t TOOLS[] = {
      "with /: relative path (** any dirs).\"},"
      "\"path_filter\":{\"type\":\"string\",\"description\":\"Regex on repo-relative path.\"},"
      "\"mode\":{\"type\":\"string\","
-     "\"enum\":[\"compact\",\"full\",\"files\",\"lines\"],\"default\":\"compact\",\"description\":\"lines: matching lines, raw_limit/raw_offset, no symbol expansion; full: bounded bodies.\"},"
+     "\"enum\":[\"compact\",\"full\",\"files\",\"lines\"],\"default\":\"compact\",\"description\":\"lines: matches, raw_limit/raw_offset; full: bodies.\"},"
      "\"context\":{\"type\":\"integer\",\"default\":0,\"minimum\":0,\"maximum\":200},"
-     "\"regex\":{\"type\":\"boolean\",\"description\":\"Default true in lines mode, false otherwise; set false for literal text.\"},"
+     "\"regex\":{\"type\":\"boolean\",\"description\":\"Lines default regex; others literal.\"},"
      "\"debug\":{\"type\":\"boolean\",\"default\":false,"
      "\"description\":\"Phase timings.\"},"
      "\"limit\":{\"type\":\"integer\","
@@ -801,8 +793,7 @@ static const tool_def_t TOOLS[] = {
      "\"project\"]}"},
 
     {"check_index_coverage",
-     "Freshness/gaps; needs paths/scopes or symbols. summary: compact; full: raw. "
-     "Clean is not completeness. Unknown QNs with paths/scopes: unfiltered coverage; unresolved names flagged.",
+     "Freshness/gaps by paths/scopes or QNs. Summary compact; full raw. Clean is not completeness. Unknown QNs with paths/scopes: unfiltered, flagged.",
      "{\"type\":\"object\",\"properties\":{"
      "\"project\":{\"type\":\"string\"},"
      "\"paths\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"maxItems\":128},"
