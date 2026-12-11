@@ -11046,7 +11046,7 @@ TEST(tool_trace_path_evidence_is_opt_in_and_class_mapped) {
     ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(ev_row, 5)), "CALLS");
     ASSERT_TRUE(yyjson_is_null(yyjson_arr_get(ev_row, 6)));
     ASSERT_TRUE(yyjson_is_null(yyjson_arr_get(ev_row, 7)));
-    ASSERT_TRUE(yyjson_is_null(yyjson_arr_get(ev_row, 8)));
+    ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(ev_row, 8)), "target");
     ASSERT_NULL(strstr(ev_json_txt, "lsp_trait_dispatch"));
     yyjson_doc_free(ev_doc);
     free(ev_json_txt);
