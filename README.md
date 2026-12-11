@@ -1021,6 +1021,15 @@ unavailable or oversized source, and budget omissions set `callsite_source_parti
 These are not all callsites or proof of complete graph coverage. Check index coverage
 and read additional source where needed. The default remains unchanged.
 
+Use `search_code(mode="lines", pattern=..., path_filter=..., raw_limit=...)` for
+source verification without graph-ranked symbol bodies. It returns matching file, line
+and source text; `scan_scope` distinguishes indexed files from a filesystem scan.
+It uses the same bounded scanner and path containment as other search modes.
+Page with `raw_offset` (or `next_offset` from the result); long lines include
+`clipped_lines` and byte continuation metadata. The row limit is at most 100.
+Set `regex=true` for alternation. An indexed-file search is not proof of repository-wide
+absence: check coverage and inspect excluded source where material.
+
 ## Graph Data Model
 
 ### Node Labels
