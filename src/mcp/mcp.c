@@ -659,7 +659,9 @@ static const tool_def_t TOOLS[] = {
      "grouped tables.\"},"
      "\"include_evidence\":{\"type\":\"boolean\",\"default\":false,"
      "\"description\":\"Resolver/confidence and one shortest-path edge "
-     "(via_qn, edge_type, site_line/file/callee). Not all paths.\"}},"
+     "(via_qn, edge_type, site_line/file/callee). Not all paths.\"},"
+     "\"include_source\":{\"type\":\"boolean\",\"default\":false,"
+     "\"description\":\"Bounded hash-verified canonical callsite lines; implies include_evidence.\"}}, "
      "\"required\":[\"function_name\",\"project\"]}"},
 
     {"get_code_snippet",
@@ -7241,7 +7243,7 @@ static bool mcp_recorded_sha256(const char *sha) {
 
 /* #2585: read a whole file into *bytes (released with cbm_sb_free), so that
  * the bytes a response serves are the bytes whose hash was checked. */
-static bool mcp_read_file_bytes(const char *abs_path, cbm_sb_t *bytes) {
+static bool mcp_read_file_bytes(const char *abs_path, cbm_sb_t *bytes, size_t max_bytes) {
     cbm_sb_init(bytes);
     FILE *file = cbm_fopen(abs_path, "rb");
     if (!file) {
@@ -7249,10 +7251,15 @@ static bool mcp_read_file_bytes(const char *abs_path, cbm_sb_t *bytes) {
     }
     char buf[CBM_SZ_4K];
     size_t len;
+    bool within_limit = true;
     while ((len = fread(buf, 1, sizeof(buf), file)) > 0) {
+        if (max_bytes && (bytes->len > max_bytes || len > max_bytes - bytes->len)) {
+            within_limit = false;
+            break;
+        }
         cbm_sb_append_n(bytes, buf, len);
     }
-    bool valid = !ferror(file) && !bytes->oom;
+    bool valid = within_limit && !ferror(file) && !bytes->oom;
     if (fclose(file) != 0) {
         valid = false;
     }
@@ -7324,7 +7331,7 @@ static bool coverage_freshness_current(const char *freshness, bool content_verif
 static const char *coverage_path_freshness_capture(cbm_store_t *store, const char *project,
                                                    const char *root_path, const char *rel_path,
                                                    bool *outside, bool *content_verified,
-                                                   cbm_sb_t *captured, bool *captured_ok) {
+                                                   cbm_sb_t *captured, bool *captured_ok, size_t capture_limit) {
     *outside = false;
     *content_verified = false;
     if (captured) {
@@ -7362,11 +7369,16 @@ static const char *coverage_path_freshness_capture(cbm_store_t *store, const cha
     if (rc != CBM_STORE_OK) {
         return "unavailable";
     }
+    if (captured && capture_limit && (!info.is_regular || info.size < 0 ||
+        (uint64_t)info.size > capture_limit || !mcp_recorded_sha256(hash.sha256))) {
+        cbm_store_clear_file_hash(&hash);
+        return "unavailable";
+    }
     bool matches = hash.mtime_ns == info.mtime_ns && hash.size == info.size;
     char current[CBM_SHA256_HEX_LEN + 1] = "";
     bool hashed = false;
     if (captured) {
-        *captured_ok = mcp_read_file_bytes(abs_path, captured);
+        *captured_ok = mcp_read_file_bytes(abs_path, captured, capture_limit);
         if (*captured_ok) {
             cbm_sha256_hex(captured->buf ? captured->buf : "", captured->len, current);
             hashed = true;
@@ -7391,7 +7403,7 @@ static const char *coverage_path_freshness(cbm_store_t *store, const char *proje
                                            const char *root_path, const char *rel_path,
                                            bool *outside, bool *content_verified) {
     return coverage_path_freshness_capture(store, project, root_path, rel_path, outside,
-                                           content_verified, NULL, NULL);
+                                           content_verified, NULL, NULL, 0);
 }
 
 /* Read an "start-end,start-end,...[,+<N>]" string into a JSON ranges array.
@@ -9831,6 +9843,158 @@ static int trace_edge_site_line(const cbm_edge_info_t *edge) {
     return value > 0 && value <= INT_MAX ? (int)value : 0;
 }
 
+/* Hash and preview refer to the same captured bytes. Bound both IO and output. */
+enum { TRACE_SOURCE_FILES = 8, TRACE_SOURCE_ROWS = 24, TRACE_SOURCE_LINE = 240,
+       TRACE_SOURCE_BYTES = 512 * 1024, TRACE_SOURCE_SCAN = 64 };
+typedef struct {
+    const char *path;
+    cbm_sb_t bytes;
+    bool verified;
+} trace_source_file_t;
+typedef struct {
+    const char *path;
+    int line;
+    char text[TRACE_SOURCE_LINE + 1];
+} trace_source_row_t;
+typedef struct {
+    trace_source_row_t rows[TRACE_SOURCE_ROWS];
+    int count;
+    bool partial;
+} trace_sources_t;
+
+static bool trace_source_line(const cbm_sb_t *bytes, int line, char *out) {
+    if (!bytes->buf || line < 1) return false;
+    const char *start = bytes->buf, *end = start + bytes->len;
+    while (line-- > 1) {
+        const char *nl = memchr(start, '\n', (size_t)(end - start));
+        if (!nl) return false;
+        start = nl + 1;
+    }
+    if (start >= end) return false;
+    const char *stop = memchr(start, '\n', (size_t)(end - start));
+    if (!stop) stop = end;
+    if (stop > start && stop[-1] == '\r') stop--;
+    size_t len = (size_t)(stop - start);
+    if (!len || len > TRACE_SOURCE_LINE) return false;
+    for (size_t i = 0; i < len;) {
+        uint32_t scalar = 0;
+        size_t width = doc_link_scalar((const unsigned char *)start + i, len - i, &scalar);
+        if (!width || (scalar < 0x20 && scalar != '\t') || scalar == 0x7f) return false;
+        i += width;
+    }
+    memcpy(out, start, len);
+    out[len] = '\0';
+    return true;
+}
+
+static void trace_collect_sources(cbm_store_t *store, const char *project, const char *generation,
+                                  const trace_edge_context_t *out_ctx, int out_start, int out_len,
+                                  const trace_edge_context_t *in_ctx, int in_start, int in_len,
+                                  trace_sources_t *result) {
+    cbm_project_t proj = {0};
+    if (!generation[0] || strcmp(generation, "legacy") == 0 ||
+        cbm_store_get_project(store, project, &proj) != CBM_STORE_OK || !proj.root_path) {
+        result->partial = true;
+        cbm_project_free_fields(&proj);
+        return;
+    }
+    trace_source_file_t files[TRACE_SOURCE_FILES] = {0};
+    int file_count = 0, scanned = 0;
+    for (int leg = 0; leg < 2; leg++) {
+        const trace_edge_context_t *ctx = leg ? in_ctx : out_ctx;
+        int offset = leg ? in_start : out_start;
+        int count = leg ? in_len : out_len;
+        for (int i = 0; i < count; i++) {
+            if (++scanned > TRACE_SOURCE_SCAN || result->count >= TRACE_SOURCE_ROWS) {
+                result->partial = true;
+                break;
+            }
+            const cbm_edge_info_t *edge = trace_predecessor_edge(ctx, &ctx->full->visited[offset+i]);
+            if (edge && edge->type && strcmp(edge->type, "CALLS") != 0) continue;
+            const cbm_node_t *node = edge ? trace_node_by_id(ctx, edge->source_id) : NULL;
+            const char *path = trace_edge_site_file(ctx, edge);
+            int line = trace_edge_site_line(edge);
+            char rel[CBM_SZ_4K];
+            if (!node || !node->project || strcmp(node->project, project) != 0 || !path ||
+                line < 1 || coverage_normalize_rel(path, false, rel, sizeof(rel)) != COVERAGE_PATH_OK ||
+                strcmp(path, rel) != 0) {
+                result->partial = true;
+                continue;
+            }
+            bool duplicate = false;
+            for (int j = 0; j < result->count; j++) {
+                if (line == result->rows[j].line && strcmp(path, result->rows[j].path) == 0) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (duplicate) continue;
+            int f = 0;
+            while (f < file_count && strcmp(path, files[f].path) != 0) f++;
+            if (f == file_count) {
+                if (file_count == TRACE_SOURCE_FILES) {
+                    result->partial = true;
+                    continue;
+                }
+                file_count++;
+                files[f].path = path;
+                bool outside = false, verified = false, ok = false;
+                const char *freshness = coverage_path_freshness_capture(
+                    store, project, proj.root_path, path, &outside, &verified,
+                    &files[f].bytes, &ok, TRACE_SOURCE_BYTES);
+                files[f].verified = ok && !outside && coverage_freshness_current(freshness, verified);
+            }
+            trace_source_row_t *row = &result->rows[result->count];
+            if (!files[f].verified || !trace_source_line(&files[f].bytes, line, row->text)) {
+                result->partial = true;
+                continue;
+            }
+            row->path = path;
+            row->line = line;
+            result->count++;
+        }
+    }
+    for (int i = 0; i < file_count; i++) cbm_sb_free(&files[i].bytes);
+    cbm_project_free_fields(&proj);
+    char current[96] = "";
+    if (cbm_store_generation(store, current, sizeof(current)) != CBM_STORE_OK ||
+        strcmp(current, generation) != 0) {
+        result->count = 0;
+        result->partial = true;
+    }
+}
+
+static void trace_sources_tree(cbm_sb_t *sb, const trace_sources_t *sources, bool emit) {
+    if (emit && sources->count) {
+        const char *cols[] = {"file", "line", "source"};
+        cbm_tree_table_header(sb, "verified_callsites", sources->count, cols, 3);
+        for (int i = 0; i < sources->count; i++) {
+            cbm_tree_row_begin(sb);
+            cbm_tree_cell_str(sb, sources->rows[i].path, true);
+            cbm_tree_cell_int(sb, sources->rows[i].line, false);
+            cbm_tree_cell_str(sb, sources->rows[i].text, false);
+            cbm_tree_row_end(sb);
+        }
+    }
+    if (!emit || sources->partial) cbm_tree_scalar_bool(sb, "callsite_source_partial", true);
+}
+
+static void trace_sources_json(yyjson_mut_doc *doc, yyjson_mut_val *root,
+                               const trace_sources_t *sources, bool emit) {
+    if (emit && sources->count) {
+        yyjson_mut_val *rows = yyjson_mut_arr(doc);
+        for (int i = 0; i < sources->count; i++) {
+            yyjson_mut_val *row = yyjson_mut_obj(doc);
+            yyjson_mut_obj_add_strcpy(doc, row, "file", sources->rows[i].path);
+            yyjson_mut_obj_add_int(doc, row, "line", sources->rows[i].line);
+            yyjson_mut_obj_add_strcpy(doc, row, "source", sources->rows[i].text);
+            yyjson_mut_arr_append(rows, row);
+        }
+        yyjson_mut_obj_add_val(doc, root, "verified_callsites", rows);
+    }
+    if (!emit || sources->partial) yyjson_mut_obj_add_bool(doc, root, "callsite_source_partial", true);
+}
+
 /* Preserve the actual spelling recorded at the callsite (e.g. imported aliases).
  * Never reconstruct this from the target QN. */
 static char *trace_edge_site_callee(const cbm_edge_info_t *edge) {
@@ -10601,6 +10765,9 @@ static uint64_t trace_params_hash(const char *project, const char *func_name, co
     if (include_overrides) {
         h = cursor_fnv1a64("|include_overrides", h);
     }
+    if (cbm_mcp_get_bool_arg(args, "include_source")) {
+        h = cursor_fnv1a64("|include_source", h);
+    }
 
     /* Explicit edge types define the traversed graph. Omitting them from the
      * cursor identity allowed a token minted for CALLS to resume an IMPORTS
@@ -11344,7 +11511,8 @@ static char *handle_trace_call_path(cbm_mcp_server_t *srv, const char *args) {
     /* Off by default: two extra columns on every row is exactly the kind of
      * inflation the tree format exists to avoid. Opt in when you need to judge
      * whether an edge is trustworthy. */
-    bool include_evidence = cbm_mcp_get_bool_arg(args, "include_evidence");
+    bool include_source = cbm_mcp_get_bool_arg(args, "include_source");
+    bool include_evidence = include_source || cbm_mcp_get_bool_arg(args, "include_evidence");
 
     if (!func_name) {
         free(project);
@@ -11677,6 +11845,17 @@ static char *handle_trace_call_path(cbm_mcp_server_t *srv, const char *args) {
     trace_recursion_t recursion = trace_recursion_metadata(nodes, node_count);
     const char *out_relation = unresolved_out ? "unknown" : (tr_out.truncated ? "gte" : "eq");
     const char *in_relation = unresolved_in ? "unknown" : (tr_in.truncated ? "gte" : "eq");
+    trace_sources_t sources = {0};
+    bool emit_sources = include_source;
+    if (include_source) {
+        trace_edge_context_t out_ctx = {
+            .full = &tr_out, .roots = nodes, .root_count = node_count, .inbound = false};
+        trace_edge_context_t in_ctx = {
+            .full = &tr_in, .roots = nodes, .root_count = node_count, .inbound = true};
+        trace_collect_sources(store, project, generation, &out_ctx, out_start, requested_out_len,
+                              &in_ctx, in_start, requested_in_len, &sources);
+        sources.partial |= tr_out.edges_truncated || tr_in.edges_truncated;
+    }
 
 render_trace_output:;
     int rows_left = row_target;
@@ -11812,6 +11991,7 @@ render_trace_output:;
                                            &in_edge_ctx);
             }
         }
+        if (include_source) trace_sources_tree(&sb, &sources, emit_sources);
         if (trace_truncated) {
             cbm_tree_scalar_bool(&sb, "truncated", true);
             cbm_tree_scalar_bool(&sb, "has_more", more_rows);
@@ -11915,6 +12095,7 @@ render_trace_output:;
                                  data_flow && emit_optional_fields,
                                  include_evidence && emit_optional_fields, &in_edge_ctx));
         }
+        if (include_source) trace_sources_json(doc, root, &sources, emit_sources);
         if (trace_truncated) {
             yyjson_mut_obj_add_bool(doc, root, "truncated", true);
             yyjson_mut_obj_add_bool(doc, root, "has_more", more_rows);
@@ -11956,6 +12137,10 @@ render_trace_output:;
      * render, so `next` always follows the last row actually emitted. */
     if (json && strlen(json) > output_budget_bytes) {
         output_budget_hit = true;
+        if (emit_sources) {
+            emit_sources = false;
+            goto render_trace_output;
+        }
         if (emit_possibles && possibles.items.count > 0) {
             emit_possibles = false;
             possibles_omitted = true;
@@ -11988,6 +12173,7 @@ render_trace_output:;
                 cbm_tree_scalar_bool(&floor, "truncated", true);
                 cbm_tree_scalar_str(&floor, "truncation_reason", "output_budget");
                 cbm_tree_scalar_bool(&floor, "output_budget_floor_exceeded", true);
+                if (include_source) cbm_tree_scalar_bool(&floor, "callsite_source_partial", true);
                 cbm_tree_scalar_int(&floor, "max_output_bytes", (long long)output_budget_bytes);
                 if (optional_fields_omitted) {
                     cbm_tree_scalar_bool(&floor, "optional_fields_omitted", true);
@@ -12022,6 +12208,7 @@ render_trace_output:;
                 yyjson_mut_obj_add_bool(floor_doc, floor, "truncated", true);
                 yyjson_mut_obj_add_str(floor_doc, floor, "truncation_reason", "output_budget");
                 yyjson_mut_obj_add_bool(floor_doc, floor, "output_budget_floor_exceeded", true);
+                if (include_source) yyjson_mut_obj_add_bool(floor_doc, floor, "callsite_source_partial", true);
                 yyjson_mut_obj_add_uint(floor_doc, floor, "max_output_bytes", output_budget_bytes);
                 if (optional_fields_omitted) {
                     yyjson_mut_obj_add_bool(floor_doc, floor, "optional_fields_omitted", true);
@@ -15306,7 +15493,7 @@ static char *build_snippet_response(cbm_mcp_server_t *srv, cbm_node_t *node,
         bool outside = false;
         source_freshness = coverage_path_freshness_capture(
             srv->store, node->project, root_path, node->file_path, &outside,
-            &source_content_verified, &captured, &captured_ok);
+            &source_content_verified, &captured, &captured_ok, 0);
         source_drift = source_content_verified &&
                        !coverage_freshness_current(source_freshness, source_content_verified);
 #ifdef CBM_ENABLE_TEST_SEAMS
