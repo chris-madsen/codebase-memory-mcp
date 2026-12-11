@@ -197,6 +197,29 @@ TEST(repro_issue514_data_flow_surfaces_arg_expr) {
     PASS();
 }
 
+/*
+ * Sub-claim (B), minimal form from the issue thread: a NestJS controller
+ * calling a service injected through a constructor parameter property
+ * (`constructor(private readonly catService: CatService)`) must produce an
+ * inbound caller for CatService.findAll.
+ */
+static const RFile k_nest_files[] = {
+    {"src/cats/cat.service.ts", "export class CatService {\n"
+                                "  findAll(): string[] {\n"
+                                "    return [\"a\"];\n"
+                                "  }\n"
+                                "}\n"},
+    {"src/cats/cat.controller.ts", "import { CatService } from \"./cat.service\";\n"
+                                   "\n"
+                                   "export class CatController {\n"
+                                   "  constructor(private readonly catService: CatService) {}\n"
+                                   "\n"
+                                   "  list() {\n"
+                                   "    return this.catService.findAll();\n"
+                                   "  }\n"
+                                   "}\n"},
+};
+
 /* Run trace_path inbound depth 1 on fn_name against the fixture project.
  * rh_index_files restores CBM_CACHE_DIR after indexing; point the query at
  * the fixture's cache so trace_path finds the project. */
@@ -220,6 +243,24 @@ static char *rh514_trace_inbound(RProj *lp, const char *fn_name) {
         cbm_unsetenv("CBM_CACHE_DIR");
     }
     return resp;
+}
+
+TEST(repro_issue514_ctor_param_property_callers) {
+    RProj lp;
+    cbm_store_t *store =
+        rh_index_files(&lp, k_nest_files, (int)(sizeof(k_nest_files) / sizeof(k_nest_files[0])));
+    ASSERT_NOT_NULL(store);
+
+    char *resp = rh514_trace_inbound(&lp, "findAll");
+    ASSERT_NOT_NULL(resp);
+    fprintf(stderr, "  [514] trace_path inbound response: %.400s\n", resp);
+
+    ASSERT_NULL(strstr(resp, "function not found"));
+    ASSERT_NOT_NULL(strstr(resp, "CatController.list"));
+
+    free(resp);
+    rh_cleanup(&lp, store);
+    PASS();
 }
 
 /* The injected class is imported through a tsconfig
@@ -293,5 +334,6 @@ TEST(repro_issue514_ctor_param_property_alias_import_callers) {
 /* ── Suite ─────────────────────────────────────────────────────────────────── */
 SUITE(repro_issue514) {
     RUN_TEST(repro_issue514_data_flow_surfaces_arg_expr);
+    RUN_TEST(repro_issue514_ctor_param_property_callers);
     RUN_TEST(repro_issue514_ctor_param_property_alias_import_callers);
 }
