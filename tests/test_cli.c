@@ -12737,7 +12737,7 @@ TEST(cli_generated_guidance_states_executable_call_forms) {
     /* The installed skill is repeated in Hermes' ephemeral system prompt.
      * Budget bytes, and keep the native bridge recipe executable without
      * needless describe/search rounds when the model already knows the args. */
-    ASSERT_LT(strlen(skill), 4500U);
+    ASSERT_LT(strlen(skill), 4800U);
     ASSERT_NULL(strstr(skill, "mcp__codebase_memory_mcp__"));
     ASSERT_NULL(strstr(skill, "\"calls\":"));
     const char *required[] = {
@@ -12748,10 +12748,12 @@ TEST(cli_generated_guidance_states_executable_call_forms) {
         "Reuse verified_start_lines", "source_mode=full,max_lines=4",
         "parallel snippets only for missing/ambiguous declarations", "Skip broad search and coverage for verified positives",
         "trace_path(include_source=true", "context=0 for broad searches",
-        "No routine parallel search_code/grep", "independent source questions",
-        "specific gaps", "Native read/grep/list only if CBM cannot supply needed evidence",
+        "round 1, batch trace_path", "ONE bounded search_code", "A trace-only question needs only trace",
+        "Secondary hypotheses are NOT trace roots", "Round 2: in ONE batch",
+        "remaining specific gaps", "Native read/grep/list only if CBM cannot supply needed evidence",
+        "never substitute the root file", "do not expand beyond requested depth",
         "Never re-fetch verified ranges via another tool unless freshness changed",
-        "no search_graph for that root unless ambiguous", "batch independent source checks",
+        "No search_graph for that root unless ambiguous",
         "exact QNs of root and nodes whose next hops are claimed",
         "Never build QNs from paths", "symbols alone cover definition files only",
         "diagnostics=summary for broad file checks", "omit symbols for full-file diagnostics",
@@ -12800,7 +12802,7 @@ TEST(cli_codex_skill_migrates_every_released_legacy_payload) {
     cbm_cli_set_client_selection_for_testing("codex");
 
     size_t released_count = cbm_cli_released_skill_content_count();
-    bool migrated_all = released_count == 26U;
+    bool migrated_all = released_count == 27U;
     for (size_t i = 0U; migrated_all && i < released_count; i++) {
         const char *released = cbm_cli_released_skill_content_at(i);
         ASSERT_NOT_NULL(released);
@@ -16906,7 +16908,9 @@ TEST(cli_hook_augment_hermes_dialect_contract) {
     ASSERT_NOT_NULL(strstr(text, "Call visible functions directly"));
     ASSERT_NOT_NULL(strstr(text, "only deferred catalog entries need the bridge"));
     ASSERT_NOT_NULL(strstr(text, "Definitions: search_graph; calls: trace_path(include_source=true)"));
-    ASSERT_NOT_NULL(strstr(text, "Trace first; search only independent source questions or gaps"));
+    ASSERT_NOT_NULL(strstr(text, "Batch trace plus one context=0 search for named hypotheses/aliases"));
+    ASSERT_NOT_NULL(strstr(text, "no trace of secondary hypotheses"));
+    ASSERT_NOT_NULL(strstr(text, "Next batch coverage and specific source gaps"));
     ASSERT_NOT_NULL(strstr(text, "native read/grep only if CBM cannot supply needed evidence"));
     ASSERT_NOT_NULL(strstr(text, "Never guess paths/QNs"));
     ASSERT_NOT_NULL(strstr(text, "site_file:site_line"));
