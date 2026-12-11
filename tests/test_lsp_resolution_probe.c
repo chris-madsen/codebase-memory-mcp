@@ -1410,6 +1410,32 @@ TEST(lrp_ts_barrel_star_does_not_expose_private_definition) {
     PASS();
 }
 
+/* A module's separate unaliased local export clause is still an ESM export,
+ * and a default export never propagates through export-star. */
+TEST(lrp_ts_barrel_local_export_clause_and_default_exclusion) {
+    static const LRP_File f[] = {
+        {"src/lib/impl.ts",
+         "function localApi(): number { return 1; }\n"
+         "export { localApi };\n"
+         "export default function onlyDefault(): number { return 2; }\n"},
+        {"src/lib/index.ts", "export * from './impl';\n"},
+        {"src/app.ts",
+         "import { localApi, onlyDefault } from './lib';\n"
+         "export function run(): number { return localApi() + onlyDefault(); }\n"},
+    };
+    LRP_Proj lp;
+    cbm_store_t *store = lrp_index(&lp, f, (int)(sizeof(f) / sizeof(f[0])));
+    ASSERT_NOT_NULL(store);
+    int named = lrp_exact_edge_by_qn_suffix(
+        store, lp.project, "CALLS", "app.run", "impl.localApi");
+    int default_as_named = lrp_exact_edge_by_qn_suffix(
+        store, lp.project, "CALLS", "app.run", "impl.onlyDefault");
+    lrp_cleanup(&lp, store);
+    ASSERT_EQ(named, 1);
+    ASSERT_EQ(default_as_named, 0);
+    PASS();
+}
+
 /* One barrel re-exports the same module twice: `export *` and a renamed
  * `export { innerFn as renamedFn }`. The walk searches impl for renamedFn
  * through the star edge first; it must still search impl for innerFn
@@ -2385,6 +2411,7 @@ SUITE(lsp_resolution_probe) {
     RUN_TEST(lrp_ts_barrel_reexport_member_calls);
     RUN_TEST(lrp_ts_barrel_star_and_renamed_same_module);
     RUN_TEST(lrp_ts_barrel_star_does_not_expose_private_definition);
+    RUN_TEST(lrp_ts_barrel_local_export_clause_and_default_exclusion);
     RUN_TEST(lrp_ts_barrel_alias_binds_member_not_alias);
     RUN_TEST(lrp_ts_barrel_long_star_chain_binds_definition);
     RUN_TEST(lrp_ts_reexport_binds_no_local_name);
