@@ -12737,7 +12737,7 @@ TEST(cli_generated_guidance_states_executable_call_forms) {
     /* The installed skill is repeated in Hermes' ephemeral system prompt.
      * Budget bytes, and keep the native bridge recipe executable without
      * needless describe/search rounds when the model already knows the args. */
-    ASSERT_LT(strlen(skill), 4150U);
+    ASSERT_LT(strlen(skill), 4500U);
     ASSERT_NULL(strstr(skill, "mcp__codebase_memory_mcp__"));
     ASSERT_NULL(strstr(skill, "\"calls\":"));
     const char *required[] = {
@@ -12748,6 +12748,9 @@ TEST(cli_generated_guidance_states_executable_call_forms) {
         "parallel search_graph", "source_mode=full,max_lines=4",
         "Match verified QNs/paths", "Skip coverage for verified positives",
         "trace_path(include_source=true", "context=0 for broad searches",
+        "No routine parallel search_code/grep", "independent source questions",
+        "specific gaps", "Native read/grep/list only if CBM cannot supply needed evidence",
+        "Never re-fetch verified ranges via another tool unless freshness changed",
         "no search_graph for that root unless ambiguous", "batch independent source checks",
         "exact QNs of root and nodes whose next hops are claimed",
         "Never build QNs from paths", "symbols alone cover definition files only",
@@ -12797,7 +12800,7 @@ TEST(cli_codex_skill_migrates_every_released_legacy_payload) {
     cbm_cli_set_client_selection_for_testing("codex");
 
     size_t released_count = cbm_cli_released_skill_content_count();
-    bool migrated_all = released_count == 24U;
+    bool migrated_all = released_count == 25U;
     for (size_t i = 0U; migrated_all && i < released_count; i++) {
         const char *released = cbm_cli_released_skill_content_at(i);
         ASSERT_NOT_NULL(released);
@@ -16903,7 +16906,8 @@ TEST(cli_hook_augment_hermes_dialect_contract) {
     ASSERT_NOT_NULL(strstr(text, "Call visible functions directly"));
     ASSERT_NOT_NULL(strstr(text, "only deferred catalog entries need the bridge"));
     ASSERT_NOT_NULL(strstr(text, "Definitions: search_graph; calls: trace_path(include_source=true)"));
-    ASSERT_NOT_NULL(strstr(text, "context=0 for broad searches"));
+    ASSERT_NOT_NULL(strstr(text, "Trace first; search only independent source questions or gaps"));
+    ASSERT_NOT_NULL(strstr(text, "native read/grep only if CBM cannot supply needed evidence"));
     ASSERT_NOT_NULL(strstr(text, "Never guess paths/QNs"));
     ASSERT_NOT_NULL(strstr(text, "site_file:site_line"));
     ASSERT_NOT_NULL(strstr(text, "not proof of completeness"));
