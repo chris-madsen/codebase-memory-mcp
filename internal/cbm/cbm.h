@@ -261,6 +261,10 @@ typedef struct {
     uint32_t *fingerprint;    // MinHash fingerprint (arena-allocated, K values) or NULL
     int fingerprint_k;        // number of hash values (CBM_MINHASH_K or 0)
     bool is_exported;
+    /* JS/TS: proven named ESM export syntax (for native export-star resolution).
+     * Do not substitute is_exported: JS/TS's legacy visibility bit is a name
+     * heuristic, not evidence that the binding is on the module export surface. */
+    bool es_star_exported;
     bool is_abstract;
     bool is_test;
     bool is_entry_point;
