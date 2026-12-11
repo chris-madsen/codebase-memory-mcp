@@ -4294,6 +4294,38 @@ static bool def_is_exported(const CBMExtractCtx *ctx, TSNode decl, const char *n
     return cbm_is_exported(name, ctx->language);
 }
 
+/* JS/TS only: prove that a declaration is a *named* ECMAScript export
+ * directly in the parsed syntax. cbm_is_exported() is a name heuristic for
+ * these languages, so it cannot authorize a barrel's export-star edge.
+ * Local 'export { name }' statements require distinct export-surface facts;
+ * an unproven case deliberately remains unresolved, never fabricated. */
+static bool def_is_es_star_exported(const CBMExtractCtx *ctx, TSNode node) {
+    if (!ctx || (ctx->language != CBM_LANG_JAVASCRIPT &&
+                 ctx->language != CBM_LANG_TYPESCRIPT && ctx->language != CBM_LANG_TSX))
+        return false;
+    for (TSNode cur = node; !ts_node_is_null(cur); cur = ts_node_parent(cur)) {
+        const char *kind = ts_node_type(cur);
+        if (strcmp(kind, "export_statement") == 0) {
+            uint32_t count = ts_node_child_count(cur);
+            for (uint32_t i = 0; i < count; ++i) {
+                TSNode token = ts_node_child(cur, i);
+                if (ts_node_is_named(token))
+                    continue;
+                const char *kw = ts_node_type(token);
+                if (strcmp(kw, "default") == 0 || strcmp(kw, "type") == 0)
+                    return false; /* neither is exported by 'export *' */
+            }
+            return true;
+        }
+        /* An export on an enclosing class/function/block does not export its
+         * members or locals; only the declaration's own module-level export. */
+        if (strcmp(kind, "program") == 0 || strcmp(kind, "statement_block") == 0 ||
+            strcmp(kind, "class_body") == 0 || strcmp(kind, "function_body") == 0)
+            break;
+    }
+    return false;
+}
+
 // Count direct children of `node` that are decorator/annotation nodes (used by
 // languages like Scala where the annotation is a direct child of the def node).
 static int count_child_decorators(TSNode node, const CBMLangSpec *spec) {
@@ -8751,6 +8783,7 @@ static void extract_func_def(CBMExtractCtx *ctx, TSNode node, const CBMLangSpec 
     def.end_line = ts_node_end_point(node).row + TS_LINE_OFFSET;
     def.lines = (int)(def.end_line - def.start_line + TS_LINE_OFFSET);
     def.is_exported = def_is_exported(ctx, node, name);
+    def.es_star_exported = def_is_es_star_exported(ctx, node);
     if (ctx->language == CBM_LANG_RUST &&
         strcmp(ts_node_type(node), "function_signature_item") == 0) {
         def.is_abstract = true;
@@ -10777,6 +10810,7 @@ static void emit_class_def(CBMExtractCtx *ctx, TSNode node, const CBMLangSpec *s
     def.end_line = ts_node_end_point(node).row + TS_LINE_OFFSET;
     def.lines = (int)(def.end_line - def.start_line + TS_LINE_OFFSET);
     def.is_exported = def_is_exported(ctx, node, name);
+    def.es_star_exported = def_is_es_star_exported(ctx, node);
     if (ctx->language == CBM_LANG_CSHARP && !ctx->enclosing_class_qn) {
         def.decl_namespace = cs_type_decl_namespace(ctx, node);
     }
@@ -11339,6 +11373,7 @@ static void push_method_def_named(CBMExtractCtx *ctx, TSNode child, TSNode class
     def.end_line = ts_node_end_point(child).row + TS_LINE_OFFSET;
     def.lines = (int)(def.end_line - def.start_line + TS_LINE_OFFSET);
     def.is_exported = def_is_exported(ctx, child, name);
+    def.es_star_exported = def_is_es_star_exported(ctx, child);
     if (ctx->language == CBM_LANG_RUST &&
         strcmp(ts_node_type(child), "function_signature_item") == 0) {
         def.is_abstract = true;
@@ -12337,6 +12372,7 @@ static void push_var_def_qn_doc(CBMExtractCtx *ctx, const char *name, const char
     def.start_line = ts_node_start_point(node).row + TS_LINE_OFFSET;
     def.end_line = ts_node_end_point(node).row + TS_LINE_OFFSET;
     def.is_exported = cbm_is_exported(name, ctx->language);
+    def.es_star_exported = def_is_es_star_exported(ctx, node);
     def.docstring = doc;
     cbm_defs_push(&ctx->result->defs, a, def);
 }
@@ -14815,6 +14851,7 @@ static void extract_class_fields(CBMExtractCtx *ctx, TSNode class_node, const ch
         def.start_line = ts_node_start_point(child).row + TS_LINE_OFFSET;
         def.end_line = ts_node_end_point(child).row + TS_LINE_OFFSET;
         def.is_exported = def_is_exported(ctx, child, name);
+    def.es_star_exported = def_is_es_star_exported(ctx, child);
         /* Field decorators/annotations (ArkTS @State/@Prop/@Link state members,
          * TS @Input()-style fields, JVM field annotations via the modifiers
          * child) — same extraction the class and method paths already run. */
