@@ -16248,9 +16248,16 @@ static void es_mark_local_named_exports(CBMExtractCtx *ctx) {
         return;
     for (int i = 0; i < ctx->result->defs.count; ++i) {
         CBMDefinition *d = &ctx->result->defs.items[i];
-        if (!d->parent_class && d->name && cbm_ht_has(names, d->name) &&
-            d->label && strcmp(d->label, "Module") != 0)
-            d->es_star_exported = true;
+        if (!d->parent_class && d->name && d->qualified_name &&
+            cbm_ht_has(names, d->name) && d->label && strcmp(d->label, "Module") != 0) {
+            /* The export clause binds a MODULE-LEVEL symbol. A nested local
+             * with the same spelling is not exported by that clause, even
+             * when its parent_class is NULL (JS/TS nested functions). */
+            const char *top_qn = cbm_fqn_compute_source_lang(
+                ctx->arena, ctx->project, ctx->rel_path, d->name, ctx->language);
+            if (top_qn && strcmp(top_qn, d->qualified_name) == 0)
+                d->es_star_exported = true;
+        }
     }
     cbm_ht_free(names);
 }
