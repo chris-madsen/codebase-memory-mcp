@@ -59,6 +59,7 @@ enum {
     TR_QN_MAX = 2048,
     TR_PATH_MAX = 1024,
     TR_FIELDS = 5,
+    TR_MAX_FIELDS = 6,
     TR_HTML_MIN = 11, /* HTML + Element */
     TR_SVG_MIN = 10,  /* SVG + Element */
 };
@@ -83,6 +84,7 @@ typedef struct {
     uint32_t line;  /* the declaration's */
     uint32_t first; /* the function body it is visible in */
     uint32_t last;
+    const char *qn; /* exact local callable occurrence, when available */
 } tr_nest_t;
 
 typedef struct {
@@ -177,7 +179,7 @@ static void tr_push_ns(tr_index_t *ix, tr_file_t *f, const char *path, uint32_t 
 }
 
 static void tr_push_nested(tr_index_t *ix, tr_file_t *f, const char *name, uint32_t line,
-                           uint32_t first, uint32_t last) {
+                           uint32_t first, uint32_t last, const char *qn) {
     if (f->nnested == 0 ||
         (f->nnested >= CBM_SZ_4 && (f->nnested & (f->nnested - SKIP_ONE)) == 0)) {
         int ncap = f->nnested ? f->nnested * PAIR_LEN : CBM_SZ_4;
@@ -191,7 +193,7 @@ static void tr_push_nested(tr_index_t *ix, tr_file_t *f, const char *name, uint3
         }
         f->nested = g;
     }
-    f->nested[f->nnested++] = (tr_nest_t){name, line, first, last};
+    f->nested[f->nnested++] = (tr_nest_t){name, line, first, last, qn};
 }
 
 static void tr_read_record(tr_index_t *ix, tr_file_t *f, const char **fl, const size_t *ln, int n) {
@@ -225,7 +227,8 @@ static void tr_read_record(tr_index_t *ix, tr_file_t *f, const char **fl, const 
         tr_push_nested(ix, f, tr_copy(ix, fl[1], ln[1]),
                        (uint32_t)strtoul(fl[PAIR_LEN], NULL, CBM_DECIMAL_BASE),
                        (uint32_t)strtoul(fl[CBM_SZ_3], NULL, CBM_DECIMAL_BASE),
-                       (uint32_t)strtoul(fl[CBM_SZ_4], NULL, CBM_DECIMAL_BASE));
+                       (uint32_t)strtoul(fl[CBM_SZ_4], NULL, CBM_DECIMAL_BASE),
+                       n == TR_MAX_FIELDS ? tr_copy(ix, fl[TR_FIELDS], ln[TR_FIELDS]) : NULL);
     } else if (tag == 'N' && n >= PAIR_LEN) {
         uint32_t first =
             n >= CBM_SZ_4 ? (uint32_t)strtoul(fl[PAIR_LEN], NULL, CBM_DECIMAL_BASE) : 0;
@@ -242,11 +245,11 @@ static void tr_read_blob(tr_index_t *ix, tr_file_t *f, const char *blob) {
         if (!e) {
             e = b + strlen(b);
         }
-        const char *fl[TR_FIELDS];
-        size_t ln[TR_FIELDS];
+        const char *fl[TR_MAX_FIELDS];
+        size_t ln[TR_MAX_FIELDS];
         int n = 0;
         const char *s = b;
-        for (const char *p = b; p <= e && n < TR_FIELDS; p++) {
+        for (const char *p = b; p <= e && n < TR_MAX_FIELDS; p++) {
             if (p == e || *p == '\t') {
                 fl[n] = s;
                 ln[n] = (size_t)(p - s);
@@ -916,8 +919,8 @@ static tr_res_t tr_head(tr_ctx_t *c, const CBMDocLink *link, const char *name) {
         }
     }
     /* a function or class declared in a function body around the reference,
-     * innermost first; the graph keeps it under a file-level name, which is
-     * its own only when the node starts on its line */
+     * innermost first; use the extractor's exact callable identity, with
+     * the existing line-checked fallback for other declarations. */
     const tr_nest_t *vis = NULL;
     for (int i = 0; i < src->nnested; i++) {
         const tr_nest_t *v = &src->nested[i];
@@ -928,6 +931,11 @@ static tr_res_t tr_head(tr_ctx_t *c, const CBMDocLink *link, const char *name) {
     }
     if (vis) {
         tr_res_t r = tr_decl_res(c, src, name);
+        if (vis->qn) {
+            const cbm_gbuf_node_t *node = tr_node(c, vis->qn, src);
+            r = tr_mk(node ? TR_NODE : TR_GAP);
+            r.node = node;
+        }
         if (r.kind == TR_NODE && r.node->start_line != (int)vis->line) {
             r = tr_mk(TR_GAP); /* the node is another declaration's of that name */
         }

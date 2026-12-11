@@ -151,8 +151,7 @@ static void ts_write_repo(const char *repo) {
     th_write_file(TH_PATH(repo, "src/dup2.ts"), "export function twin() {}\n");
     th_write_file(TH_PATH(repo, "src/twins.ts"),
                   "export * from \"./dup1\";\nexport * from \"./dup2\";\n");
-    /* functions declared in a function body: visible there, under file-level
-     * names in the graph */
+    /* Function-body declarations have distinct occurrence identities. */
     th_write_file(TH_PATH(repo, "src/closure.ts"),
                   "export function outer() {\n"
                   "  /** Calls {@link helperInside} and {@link uniqueInside}. */\n"
@@ -267,11 +266,13 @@ TEST(doc_mentions_ts_resolution) {
     /* this. is the container's; a namespace's own names first */
     ASSERT_TRUE(ts_edge(db, "src.widget.Widget.turn", "src.widget.Widget.spin"));
     ASSERT_TRUE(ts_edge(db, "src.widget.Space.Inner.deep", "src.widget.Space.Inner.deep2"));
-    /* a function body's own declaration binds; two of one name share one node */
-    ASSERT_TRUE(ts_edge(db, "src.closure.inside", "src.closure.uniqueInside"));
+    /* Both references bind to their own lexical scope, not the other helper. */
+    ASSERT_TRUE(ts_edge(db, "src.closure.#local90.inside", "src.closure.#local142.uniqueInside"));
+    ASSERT_TRUE(ts_edge(db, "src.closure.#local90.inside", "src.closure.#local113.helperInside"));
+    ASSERT_EQ(dm_mentions_from(db, "src.closure.#local90.inside"), 2);
     char reason[64];
     dm_row(db, "src/closure.ts", "helperInside", reason, sizeof(reason), NULL, 0);
-    ASSERT_STR_EQ(reason, "graph_gap");
+    ASSERT_STR_EQ(reason, "");
     th_cleanup(tmp);
     PASS();
 }
