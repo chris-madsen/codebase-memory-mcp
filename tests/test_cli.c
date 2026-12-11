@@ -12781,26 +12781,26 @@ TEST(cli_codex_skill_migrates_every_released_legacy_payload) {
     cbm_cli_set_client_selection_for_testing("codex");
 
     size_t released_count = cbm_cli_released_skill_content_count();
-    bool migrated_all = released_count == 11U;
+    bool migrated_all = released_count == 12U;
     for (size_t i = 0U; migrated_all && i < released_count; i++) {
         const char *released = cbm_cli_released_skill_content_at(i);
         ASSERT_NOT_NULL(released);
-        if (i + 4U >= released_count) {
+        if (i + 5U >= released_count) {
             ASSERT_NOT_NULL(strstr(released, "pass its exact qualified names in symbols"));
         } else {
             ASSERT_NULL(strstr(released, "pass its exact qualified names in symbols"));
         }
-        if (i + 3U >= released_count) {
+        if (i + 4U >= released_count) {
             ASSERT_NOT_NULL(strstr(released, "not edge pairs"));
         } else {
             ASSERT_NULL(strstr(released, "not edge pairs"));
         }
-        if (i + 2U >= released_count) {
+        if (i + 3U >= released_count) {
             ASSERT_NOT_NULL(strstr(released, "If Hermes lists a deferred tool by exact name"));
         } else {
             ASSERT_NULL(strstr(released, "If Hermes lists a deferred tool by exact name"));
         }
-        if (i + 1U == released_count) {
+        if (i + 2U >= released_count) {
             ASSERT_NOT_NULL(strstr(released, "content_verified=true"));
         } else {
             ASSERT_NULL(strstr(released, "content_verified=true"));

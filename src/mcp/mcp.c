@@ -570,15 +570,15 @@ static const tool_def_t TOOLS[] = {
      "},\"required\":[\"repo_path\"]}"},
 
     {"search_graph",
-     "Find symbols via BM25 query, regex name/qn filters, or semantic_query. Rows keep "
-     "qn/file/lines and in/out over CALLS/USAGE/CALL_REFERENCE/INHERITS/IMPLEMENTS. "
-     "Known name, no label: omit query, use anchored name_pattern ^Name$.",
+     "Find symbols via BM25 query, regex name/qn filters, or semantic_query. "
+     "Rows keep qn/file/lines and in/out over CALLS/USAGE/CALL_REFERENCE/INHERITS/IMPLEMENTS. "
+     "Known symbol: trace/snippet directly; anchored name_pattern for discovery.",
      "{\"type\":\"object\",\"properties\":{\"project\":{\"type\":\"string\"},"
      "\"query\":{\"type\":\"string\",\"description\":\"BM25 full-text. Without label, Variable, "
      "File, Folder, Project are excluded.\"},"
      "\"label\":{\"type\":\"string\"},"
-     "\"name_pattern\":{\"type\":\"string\",\"description\":\"Symbol name regex; any label. "
-     "Anchor and escape literals: ^Name$.\"},"
+     "\"name_pattern\":{\"type\":\"string\",\"description\":\"Name regex, any label. "
+     "Escape and anchor: ^Name$.\"},"
      "\"qn_pattern\":{\"type\":\"string\",\"description\":\"Qualified name regex.\"},"
      "\"file_pattern\":{\"type\":\"string\",\"description\":\"Path glob: * and ? match "
      "across /; without wildcards, matches a path substring. ASCII case-insensitive.\"},"
@@ -604,90 +604,90 @@ static const tool_def_t TOOLS[] = {
      "\"required\":[\"project\"]}"},
 
     {"query_graph",
-     "Read-only Cypher: multi-hop, aggregation, complexity, cross-service. "
-     "Exact/lower-bound totals; continue truncation with next_cursor. "
-     "graph=missed: file tree of flagged gaps, not proof of completeness. "
-     "Use get_graph_schema(diagnostics=full) for properties.",
+     "Read-only Cypher: paths, aggregation, cross-service. "
+     "Totals may be lower bounds; follow next_cursor. "
+     "graph=missed: recorded gaps, not completeness. "
+     "get_graph_schema(diagnostics=full): properties.",
      "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\",\"description\":\"Cypher "
      "query\"},\"project\":{\"type\":\"string\"},"
      "\"graph\":{\"type\":\"string\",\"enum\":[\"code\",\"missed\"],\"default\":\"code\","
      "\"description\":\"code graph (default) or missed coverage-gap file tree.\"},"
      "\"max_rows\":{\"type\":\"integer\","
      "\"description\":"
-     "\"Visible rows (default 200; max 99998); 0 uses the legacy maximum. Evaluation is "
+     "\"Visible rows, max 99998; 0=legacy max. Evaluation "
      "unchanged.\",\"minimum\":0,\"default\":200},"
      "\"offset\":{\"type\":\"integer\",\"minimum\":0,\"default\":0,"
-     "\"description\":\"Live compatibility paging; cannot be combined with cursor.\"},"
-     "\"cursor\":{\"type\":\"string\",\"description\":\"Snapshot continuation; keep "
-     "query/project/graph. Format, budget, and max_rows may change.\"},"
+     "\"description\":\"Live paging; excludes cursor.\"},"
+     "\"cursor\":{\"type\":\"string\",\"description\":\"Snapshot paging; keep "
+     "query/project/graph; format/budget/max_rows may change.\"},"
      "\"max_output_tokens\":{\"type\":\"integer\",\"minimum\":128,\"maximum\":1000000,"
-     "\"description\":\"Sizing hint; hard ceiling is 4 UTF-8 bytes/token. Rows stay whole.\"},"
+     "\"description\":\"Hard cap 4 UTF-8 bytes/token; whole rows.\"},"
      "\"format\":{\"type\":\"string\",\"enum\":[\"tree\",\"json\"],\"default\":\"tree\","
-     "\"description\":\"tree may use local @N+suffix prefix refs; json uses direct strings.\"}},"
+     "\"description\":\"tree: local @N+suffix refs; json: literal strings.\"}},"
      "\"required\":[\"query\",\"project\"]}"},
 
     {"trace_path",
-     "Trace requested roots, calls/data flow/services. Excludes tests/evidence by default; QN/hops, paging.",
+     "Trace calls, data flow, services; short name or QN. Defaults exclude tests/evidence.",
      "{\"type\":\"object\",\"properties\":{\"function_name\":{\"type\":\"string\"},\"project\":{"
      "\"type\":\"string\"},\"direction\":{\"type\":\"string\",\"enum\":[\"inbound\",\"outbound\","
      "\"both\"],\"default\":\"both\"},\"depth\":{\"type\":\"integer\",\"default\":3,"
      "\"minimum\":1,\"maximum\":15},"
      "\"limit\":{\"type\":\"integer\",\"default\":100,\"minimum\":1,\"maximum\":5000,"
-     "\"description\":\"Rows/page; gte flags the 5000-node engine ceiling.\"},"
+     "\"description\":\"Rows/page; gte = 5000-node ceiling.\"},"
      "\"max_output_tokens\":{\"type\":\"integer\",\"default\":3200,\"minimum\":128,"
-     "\"maximum\":1000000,\"description\":\"Sizing hint; hard ceiling is 4 UTF-8 bytes/token. "
-     "Evidence/args yield before nearest graph rows.\"},"
-     "\"cursor\":{\"type\":\"string\",\"description\":\"Pass next/next_cursor with traversal "
-     "args unchanged; budget may increase.\"},"
+     "\"maximum\":1000000,\"description\":\"Cap 4 UTF-8 bytes/token. "
+     "Drop evidence/args before nearest rows.\"},"
+     "\"cursor\":{\"type\":\"string\",\"description\":\"Pass next_cursor with "
+     "same traversal args; budget may grow.\"},"
      "\"mode\":{"
      "\"type\":\"string\",\"enum\":[\"calls\",\"data_flow\",\"cross_service\",\"topology\","
      "\"deploy\",\"run\"],"
-     "\"default\":\"calls\",\"description\":\"calls; argument-aware data_flow; service edges; "
-     "topology: infra objects, routes, controllers (from a Resource/Route); deploy: what CI "
-     "jobs and scripts run and deploy; run: what a Service runs (image, Dockerfile, program, "
+     "\"default\":\"calls\",\"description\":\"calls; argument data_flow; service edges; "
+     "topology: Resource/Route; deploy: CI "
+     "jobs/scripts; run: Service (image, Dockerfile, program, "
      "env).\"},"
      "\"include_overrides\":{\"type\":\"boolean\",\"default\":false,"
-     "\"description\":\"For outbound calls, list OVERRIDE implementations separately as possible "
-     "callees. Declared CALLS edges remain unchanged.\"},"
+     "\"description\":\"Outbound: separate possible OVERRIDE "
+     "callees; CALLS unchanged.\"},"
      "\"parameter_name\":{\"type\":\"string\",\"description\":\"data_flow parameter filter.\"},"
      "\"edge_types\":{\"type\":\"array\",\"items\":{"
      "\"type\":\"string\"}},\"risk_labels\":{\"type\":\"boolean\",\"default\":false,"
      "\"description\":\"Add hop-risk labels.\"},\"include_tests\":{\"type\":\"boolean\","
      "\"default\":false},"
      "\"format\":{\"type\":\"string\",\"enum\":[\"tree\",\"json\"],\"default\":\"tree\","
-     "\"description\":\"tree chooses smaller complete direct/grouped output; json uses stable "
+     "\"description\":\"tree: smaller direct/grouped; json: stable "
      "grouped tables.\"},"
      "\"include_evidence\":{\"type\":\"boolean\",\"default\":false,"
-     "\"description\":\"Add resolver class, confidence and one canonical shortest-path edge "
+     "\"description\":\"Resolver/confidence and one shortest-path edge "
      "(via_qn, edge_type, site_line/file/callee). Not all paths.\"}},"
      "\"required\":[\"function_name\",\"project\"]}"},
 
     {"get_code_snippet",
      "Read symbol source or outline; page by line/member. coverage_note marks gaps.",
      "{\"type\":\"object\",\"properties\":{\"qualified_name\":{\"type\":\"string\",\"description\":"
-     "\"Full QN (not qn_prefix alone), or unique short name.\"},\"project\":{"
+     "\"Exact QN or unique short name; not qn_prefix.\"},\"project\":{"
      "\"type\":\"string\"},\"include_neighbors\":{"
      "\"type\":\"boolean\",\"default\":false},"
      "\"source_mode\":{\"type\":\"string\",\"enum\":[\"auto\",\"full\",\"outline\"],"
-     "\"default\":\"auto\",\"description\":\"auto outlines 200+ line containers; full returns "
+     "\"default\":\"auto\",\"description\":\"auto outlines 200+ line containers; full: "
      "source; "
-     "outline lists members.\"},"
+     "outline: members.\"},"
      "\"member_limit\":{\"type\":\"integer\",\"default\":50,\"minimum\":1,\"maximum\":500},"
      "\"member_offset\":{\"type\":\"integer\",\"default\":0,\"minimum\":0},"
      "\"start_line\":{\"type\":\"integer\",\"minimum\":1},"
      "\"max_lines\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":500},"
      "\"max_output_tokens\":{\"type\":\"integer\",\"minimum\":128,"
-     "\"maximum\":1000000,\"description\":\"auto/outline sizing hint (default 2500), hard "
-     "ceiling 4 UTF-8 bytes/token. Lines stay whole; explicit full is uncapped unless set.\"},"
+     "\"maximum\":1000000,\"description\":\"auto/outline default 2500; "
+     "4 UTF-8 bytes/token, whole lines; full uncapped unless set.\"},"
      "\"format\":{\"type\":\"string\",\"enum\":[\"tree\",\"json\"],\"default\":\"tree\"}},"
      "\"required\":[\"qualified_name\",\"project\"]}"},
 
     {"get_file_outline",
-     "Exact file declarations in source order; label filter, total and paging; excludes containers.",
+     "File declarations, source order; excludes containers; paging.",
      "{\"type\":\"object\",\"properties\":{\"project\":{\"type\":\"string\"},"
      "\"file_path\":{\"type\":\"string\",\"description\":\"Exact repository-relative "
      "file path\"},\"labels\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},"
-     "\"maxItems\":16,\"description\":\"Optional exact node-label filter\"},"
+     "\"maxItems\":16,\"description\":\"Exact labels\"},"
      "\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":200,\"default\":100},"
      "\"offset\":{\"type\":\"integer\",\"minimum\":0,\"default\":0},"
      "\"format\":{\"type\":\"string\",\"enum\":[\"tree\",\"json\"],"
@@ -695,7 +695,7 @@ static const tool_def_t TOOLS[] = {
      "\"required\":[\"project\",\"file_path\"]}"},
 
     {"get_graph_schema",
-     "Get node-label and edge-type counts. diagnostics=full also lists queryable properties.",
+     "Label/edge counts; full lists properties.",
      "{\"type\":\"object\",\"properties\":{\"project\":{\"type\":\"string\"},"
      "\"format\":{\"type\":\"string\",\"enum\":[\"tree\",\"json\"],\"default\":\"tree\"},"
      "\"diagnostics\":{\"type\":\"string\",\"enum\":[\"none\",\"full\"],\"default\":\"none\"},"
@@ -716,7 +716,7 @@ static const tool_def_t TOOLS[] = {
      "\"additionalProperties\":false}"},
 
     {"get_architecture",
-     "Static architecture; poll pending jobs. include_behavior_evidence=true adds indexed call arguments, parameter declarations and return types; not full dataflow or runtime traces.",
+     "Static architecture; poll pending jobs. include_behavior_evidence=true: indexed call arguments, parameter declarations, return types; not full dataflow or runtime traces.",
      /* The aspects enum mirrors VALID_ASPECTS (see aspect_is_valid) — update both together. */
      "{\"type\":\"object\",\"properties\":{\"project\":{\"type\":\"string\"},\"path\":{\"type\":"
      "\"string\",\"description\":\"Directory prefix.\"},"
@@ -724,7 +724,7 @@ static const tool_def_t TOOLS[] = {
      "\"overview\",\"structure\",\"dependencies\",\"routes\",\"languages\",\"packages\","
      "\"entry_points\",\"hotspots\",\"boundaries\",\"layers\",\"file_tree\",\"clusters\","
      "\"cycles\",\"system_structure\"]},"
-     "\"description\":\"Default: languages/packages/entry_points. overview omits file_tree. "
+     "\"description\":\"Default: languages/packages/entry_points; overview excludes file_tree. "
      "cycles/system_structure opt-in; system_structure alone, no path.\"},"
      "\"entry_node_id\":{\"type\":\"integer\",\"minimum\":1,"
      "\"description\":\"Start symbol.\"},"
@@ -740,15 +740,15 @@ static const tool_def_t TOOLS[] = {
     {"search_code",
      "Graph-ranked text search: compact symbols, source or paths.",
      "{\"type\":\"object\",\"properties\":{\"pattern\":{\"type\":\"string\"},\"project\":{\"type\":"
-     "\"string\"},\"file_pattern\":{\"type\":\"string\",\"description\":\"Glob on file name; "
-     "with '/', on repo-relative path (** = any dirs).\"},"
+     "\"string\"},\"file_pattern\":{\"type\":\"string\",\"description\":\"Filename glob; "
+     "with /: relative path (** any dirs).\"},"
      "\"path_filter\":{\"type\":\"string\",\"description\":\"Regex on repo-relative path.\"},"
      "\"mode\":{\"type\":\"string\","
      "\"enum\":[\"compact\",\"full\",\"files\"],\"default\":\"compact\"},"
      "\"context\":{\"type\":\"integer\",\"default\":0,\"minimum\":0,\"maximum\":200},"
      "\"regex\":{\"type\":\"boolean\",\"default\":false,\"description\":\"Literal unless regex=true; use ( directly in literal mode.\"},"
      "\"debug\":{\"type\":\"boolean\",\"default\":false,"
-     "\"description\":\"Add scope_ms/scan_ms/enrich_ms phase timings.\"},"
+     "\"description\":\"Phase timings.\"},"
      "\"limit\":{\"type\":\"integer\","
      "\"default\":10,\"minimum\":1,\"maximum\":500},"
      "\"result_limit\":{\"type\":\"integer\",\"default\":10,\"minimum\":1,\"maximum\":500},"
@@ -756,7 +756,7 @@ static const tool_def_t TOOLS[] = {
      "\"raw_limit\":{\"type\":\"integer\",\"default\":5,\"minimum\":0,\"maximum\":100},"
      "\"raw_offset\":{\"type\":\"integer\",\"default\":0,\"minimum\":0},"
      "\"raw_content_offset\":{\"type\":\"integer\",\"minimum\":0,"
-     "\"description\":\"Raw-line byte offset; omit for match-centered preview.\"},"
+     "\"description\":\"Raw-line byte offset; default match-centered.\"},"
      "\"directory_limit\":{\"type\":\"integer\",\"default\":20,\"minimum\":0,"
      "\"maximum\":64},"
      "\"directory_offset\":{\"type\":\"integer\",\"default\":0,\"minimum\":0},"
@@ -768,31 +768,31 @@ static const tool_def_t TOOLS[] = {
      "\"format\":{\"type\":\"string\",\"enum\":[\"tree\",\"json\"],\"default\":\"tree\"}},"
      "\"required\":[\"pattern\",\"project\"]}"},
 
-    {"list_projects", "List projects with stable paging. Identity is lean; stats adds graph sizes.",
+    {"list_projects", "Project identities; stats adds graph sizes; paging.",
      "{\"type\":\"object\",\"properties\":{"
      "\"format\":{\"type\":\"string\",\"enum\":[\"tree\",\"json\"],\"default\":\"tree\"},"
      "\"detail\":{\"type\":\"string\",\"enum\":[\"identity\",\"stats\"],"
-     "\"default\":\"identity\",\"description\":\"stats adds node/edge/database-size counts.\"},"
+     "\"default\":\"identity\",\"description\":\"stats: nodes/edges/DB size.\"},"
      "\"include_details\":{\"type\":\"boolean\",\"default\":false,"
-     "\"description\":\"Alias for detail=stats: include branch, node/edge counts and database "
-     "size. Slower.\"},"
+     "\"description\":\"Alias detail=stats: branch, counts, DB "
+     "size.\"},"
      "\"limit\":{\"type\":\"integer\",\"default\":50,\"minimum\":1,\"maximum\":500},"
      "\"offset\":{\"type\":\"integer\",\"default\":0,\"minimum\":0},"
      "\"metadata_only\":{\"type\":\"boolean\",\"default\":false,"
-     "\"description\":\"Compatibility: omit counts, size, and branch.\"}}}"},
+     "\"description\":\"Legacy lean identity.\"}}}"},
     {"delete_project", "Delete a project from the index, including its ADR store",
      "{\"type\":\"object\",\"properties\":{\"project\":{\"type\":\"string\"}},\"required\":["
      "\"project\"]}"},
 
     {"index_status",
-     "Readiness, counts, root, watch state, coverage gaps, doc_links (doc-comment MENTIONS, "
+     "Readiness, counts, root, watch, gaps, doc_links (MENTIONS, "
      "unresolved by reason). diagnostics: coverage rows; verbose: Git paths. "
-     "Best-effort; verify cited paths with check_index_coverage.",
+     "Use check_index_coverage for cited paths.",
      "{\"type\":\"object\",\"properties\":{\"project\":{\"type\":\"string\"},"
-     "\"verbose\":{\"type\":\"boolean\",\"default\":false,\"description\":\"Add worktree/"
-     "shadow Git paths for index-location debugging.\"},"
+     "\"verbose\":{\"type\":\"boolean\",\"default\":false,\"description\":\"Worktree/"
+     "shadow Git paths.\"},"
      "\"diagnostics\":{\"type\":\"string\",\"enum\":[\"none\",\"summary\",\"full\"],"
-     "\"default\":\"none\",\"description\":\"Coverage rows: counts, five samples, or up to "
+     "\"default\":\"none\",\"description\":\"Coverage rows: counts, 5 samples, or up to "
      "500.\"},"
      "\"format\":{\"type\":\"string\",\"enum\":[\"tree\",\"json\"],\"default\":\"tree\"}},"
      "\"required\":["
@@ -800,7 +800,7 @@ static const tool_def_t TOOLS[] = {
 
     {"check_index_coverage",
      "Freshness/gaps; needs paths/scopes or symbols. summary: compact; full: raw. "
-     "Clean does not prove completeness.",
+     "Clean is not completeness. Unknown QNs with paths/scopes: unfiltered coverage; unresolved names flagged.",
      "{\"type\":\"object\",\"properties\":{"
      "\"project\":{\"type\":\"string\"},"
      "\"paths\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"maxItems\":128},"
@@ -808,7 +808,7 @@ static const tool_def_t TOOLS[] = {
      "\"path_offset\":{\"type\":\"integer\",\"default\":0,\"minimum\":0},"
      "\"scopes\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"maxItems\":32},"
      "\"symbols\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"minItems\":1,"
-     "\"maxItems\":5000,\"description\":\"Exact QNs; alone checks their own files only.\"},"
+     "\"maxItems\":5000,\"description\":\"Exact QNs; alone: definition files only.\"},"
      "\"scope_limit\":{\"type\":\"integer\",\"default\":20,\"minimum\":1,\"maximum\":1000},"
      "\"scope_offset\":{\"type\":\"integer\",\"default\":0,\"minimum\":0},"
      "\"diagnostics\":{\"type\":\"string\",\"enum\":[\"none\",\"summary\",\"full\"],\"default\":\"none\"},"
@@ -816,25 +816,25 @@ static const tool_def_t TOOLS[] = {
      "\"required\":[\"project\"]"
      "}"},
 
-    {"detect_changes", "Map a Git diff to files and impact. Page with snapshot cursors.",
+    {"detect_changes", "Git diff to files/impact; snapshot paging.",
      "{\"type\":\"object\",\"properties\":{\"project\":{\"type\":\"string\"},\"scope\":{\"type\":"
      "\"string\",\"enum\":[\"files\",\"impact\",\"tests\"],\"default\":\"impact\"},"
      "\"direction\":{\"type\":\"string\",\"enum\":[\"inbound\",\"outbound\",\"both\"],\"default\":"
      "\"inbound\",\"description\":\"inbound=callers; outbound=dependencies; both=union.\"},"
      "\"depth\":{\"type\":\"integer\",\"default\":2},"
      "\"edge_types\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},"
-     "\"description\":\"Inbound walk; default CALLS.\"},"
-     "\"fixpoint\":{\"type\":\"boolean\",\"description\":\"Walk to closure; no depth.\"},"
+     "\"description\":\"Default CALLS.\"},"
+     "\"fixpoint\":{\"type\":\"boolean\",\"description\":\"Closure, ignores depth.\"},"
      "\"via\":{\"type\":\"boolean\",\"description\":\"Add via_qn, via_edge.\"},"
      "\"seeds\":{\"type\":\"string\",\"enum\":[\"none\",\"list\"],\"default\":\"none\","
-     "\"description\":\"List changed-symbol seeds with independent pagination.\"},"
+     "\"description\":\"Changed-symbol seeds; separate paging.\"},"
      "\"seed_filter\":{\"type\":\"string\",\"enum\":[\"all\",\"product\"],\"default\":\"all\","
-     "\"description\":\"Product excludes indexed test metadata and configured test globs.\"},"
-     "\"config_path\":{\"type\":\"string\",\"description\":\"Project config override; absolute or "
+     "\"description\":\"product excludes indexed tests/test globs.\"},"
+     "\"config_path\":{\"type\":\"string\",\"description\":\"Config override: absolute or "
      "project-relative.\"},"
      "\"seed_limit\":{\"type\":\"integer\",\"default\":50,\"minimum\":0,\"maximum\":1000},"
      "\"seed_offset\":{\"type\":\"integer\",\"default\":0,\"minimum\":0},"
-     "\"seed_cursor\":{\"type\":\"string\",\"description\":\"Continue seeds:list; excludes nonzero "
+     "\"seed_cursor\":{\"type\":\"string\",\"description\":\"seeds:list continuation; excludes "
      "seed_offset.\"},"
      "\"limit\":{\"type\":\"integer\",\"default\":200,\"maximum\":5000},"
      "\"impact_offset\":{\"type\":\"integer\",\"default\":0,\"minimum\":0},"
@@ -847,8 +847,8 @@ static const tool_def_t TOOLS[] = {
      "\"module_cursor\":{\"type\":\"string\"},"
      "\"max_output_tokens\":{\"type\":\"integer\",\"default\":3200,\"minimum\":128,"
      "\"maximum\":1000000,\"description\":\"Sizing hint; hard ceiling is 4 UTF-8 bytes/token.\"},"
-     "\"base_branch\":{\"type\":\"string\",\"description\":\"Default: origin/HEAD, else "
-     "main, else master, else the upstream.\"},\"since\":{\"type\":\"string\"},"
+     "\"base_branch\":{\"type\":\"string\",\"description\":\"Default origin/HEAD, else "
+     "main, master, upstream.\"},\"since\":{\"type\":\"string\"},"
      "\"format\":{\"type\":\"string\",\"enum\":[\"tree\",\"json\"],\"default\":\"tree\"}},"
      "\"required\":"
      "[\"project\"]}"},
@@ -7696,19 +7696,41 @@ static char *handle_check_index_coverage(cbm_mcp_server_t *srv, const char *args
     }
 
     CBMHashTable *symbols = NULL;
+    /* Keep an unresolved symbol explicit; do not guess another declaration.
+     * With explicit file scopes we can still deliver unfiltered file coverage,
+     * rather than discarding every useful path result on a mistyped QN. */
+    const char *unresolved_symbols[16] = {0};
+    size_t unresolved_count = 0;
     if (symbol_args) {
         size_t count = yyjson_is_arr(symbol_args) ? yyjson_arr_size(symbol_args) : 0;
         if (count > 0 && count <= 5000)
             symbols = cbm_ht_create((uint32_t)count);
         bool valid = symbols != NULL;
+        bool invalid_qn = false;
+        bool lookup_failed = false;
         size_t i, max;
         yyjson_val *entry;
         if (valid) {
             yyjson_arr_foreach(symbol_args, i, max, entry) {
                 const char *qn = yyjson_get_str(entry);
                 cbm_node_t node = {0};
-                if (!qn || !qn[0] ||
-                    cbm_store_find_node_by_qn(store, project, qn, &node) != CBM_STORE_OK) {
+                if (!qn || !qn[0] || yyjson_get_len(entry) != strlen(qn)) {
+                    invalid_qn = true;
+                    valid = false;
+                    break;
+                }
+                int symbol_rc = cbm_store_find_node_by_qn(store, project, qn, &node);
+                if (symbol_rc == CBM_STORE_NOT_FOUND) {
+                    if (unresolved_count < sizeof(unresolved_symbols) / sizeof(unresolved_symbols[0]))
+                        unresolved_symbols[unresolved_count] = qn;
+                    unresolved_count++;
+                    if (!infer_paths)
+                        continue;
+                    valid = false;
+                    break;
+                }
+                if (symbol_rc != CBM_STORE_OK) {
+                    lookup_failed = true;
                     valid = false;
                     break;
                 }
@@ -7744,9 +7766,27 @@ static char *handle_check_index_coverage(cbm_mcp_server_t *srv, const char *args
             cbm_ht_free(symbols);
             for (size_t i = 0; infer_paths && i < path_count; i++)
                 free(derived_paths[i]);
+            char message[CBM_SZ_1K];
+            if (lookup_failed) {
+                snprintf(message, sizeof(message), "Exact QN lookup failed in the index; retry or repair the index.");
+            } else if (invalid_qn) {
+                snprintf(message, sizeof(message), "symbols requires nonempty exact qualified name strings without embedded NULs");
+            } else if (unresolved_count) {
+                snprintf(message, sizeof(message),
+                         "Unresolved exact QN: %.512s. Supply explicit paths/scopes or a QN returned by search_graph/trace_path.",
+                         strlen(unresolved_symbols[0]) <= 512 ? unresolved_symbols[0]
+                                                               : "[QN exceeds 512 bytes]");
+            } else {
+                snprintf(message, sizeof(message),
+                         "symbols requires 1..5000 existing exact qualified names; inferred paths must be valid and at most 128 (otherwise specify paths/scopes)");
+            }
             yyjson_doc_free(adoc);
             free(project);
-            return cbm_mcp_text_result("symbols requires 1..5000 existing exact qualified names; inferred paths must be valid and at most 128 (otherwise specify paths/scopes)", true);
+            return cbm_mcp_text_result(message, true);
+        }
+        if (unresolved_count) {
+            cbm_ht_free(symbols);
+            symbols = NULL; /* Never silently filter out evidence for unresolved QNs. */
         }
     }
 
@@ -7762,7 +7802,8 @@ static char *handle_check_index_coverage(cbm_mcp_server_t *srv, const char *args
     }
     char *diagnostics = cbm_mcp_get_string_arg(args, "diagnostics");
     bool diagnostics_full = diagnostics && strcmp(diagnostics, "full") == 0;
-    bool summary = diagnostics && strcmp(diagnostics, "summary") == 0;
+    bool summary = (diagnostics && strcmp(diagnostics, "summary") == 0) ||
+                   (unresolved_count && !diagnostics_full);
 
     cbm_project_t proj = {0};
     bool have_project = cbm_store_get_project(store, project, &proj) == CBM_STORE_OK;
@@ -7787,6 +7828,26 @@ static char *handle_check_index_coverage(cbm_mcp_server_t *srv, const char *args
     if (symbols)
         yyjson_mut_obj_add_str(doc, root, "symbol_scope",
                               "exact caller/candidate within requested paths/scopes; omit symbols for all sites");
+    if (unresolved_count) {
+        yyjson_mut_obj_add_bool(doc, root, "symbol_resolution_complete", false);
+        yyjson_mut_obj_add_str(doc, root, "symbol_scope",
+                              "Unfiltered paths/scopes only; unresolved QNs are not verified.");
+        yyjson_mut_obj_add_uint(doc, root, "unresolved_symbol_count", unresolved_count);
+        yyjson_mut_val *missing = yyjson_mut_arr(doc);
+        size_t shown = unresolved_count < sizeof(unresolved_symbols) / sizeof(unresolved_symbols[0])
+                           ? unresolved_count : sizeof(unresolved_symbols) / sizeof(unresolved_symbols[0]);
+        bool missing_truncated = shown < unresolved_count;
+        for (size_t i = 0; i < shown; i++) {
+            if (strlen(unresolved_symbols[i]) <= 512)
+                yyjson_mut_arr_append(missing, yyjson_mut_strcpy(doc, unresolved_symbols[i]));
+            else {
+                yyjson_mut_arr_append(missing, yyjson_mut_null(doc));
+                missing_truncated = true;
+            }
+        }
+        yyjson_mut_obj_add_val(doc, root, "unresolved_symbols", missing);
+        yyjson_mut_obj_add_bool(doc, root, "unresolved_symbols_truncated", missing_truncated);
+    }
     yyjson_mut_obj_add_strcpy(doc, root, "indexed_at",
                               have_project && proj.indexed_at ? proj.indexed_at : "");
 

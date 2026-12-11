@@ -3263,8 +3263,12 @@ int cbm_store_find_node_by_qn(cbm_store_t *s, const char *project, const char *q
         return CBM_STORE_ERR;
     }
 
-    bind_text(stmt, SKIP_ONE, project);
-    bind_text(stmt, ST_COL_2, qn);
+    if (bind_text(stmt, SKIP_ONE, project) != SQLITE_OK ||
+        bind_text(stmt, ST_COL_2, qn) != SQLITE_OK) {
+        sqlite3_reset(stmt);
+        sqlite3_clear_bindings(stmt);
+        return CBM_STORE_ERR;
+    }
     int rc = sqlite3_step(stmt);
     if (rc == SQLITE_ROW) {
         scan_node(stmt, out);
@@ -3272,7 +3276,7 @@ int cbm_store_find_node_by_qn(cbm_store_t *s, const char *project, const char *q
         return CBM_STORE_OK;
     }
     sqlite3_reset(stmt);
-    return CBM_STORE_NOT_FOUND;
+    return rc == SQLITE_DONE ? CBM_STORE_NOT_FOUND : CBM_STORE_ERR;
 }
 
 int cbm_store_find_node_by_qn_any(cbm_store_t *s, const char *qn, cbm_node_t *out) {
