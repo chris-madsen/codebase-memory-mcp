@@ -9692,8 +9692,8 @@ static const char *trace_predecessor_qn(const trace_edge_context_t *ctx,
     return NULL;
 }
 
-static int trace_call_site_line(const cbm_edge_info_t *edge) {
-    if (!edge || !edge->type || strcmp(edge->type, "CALLS") != 0 || !edge->properties_json) {
+static int trace_edge_site_line(const cbm_edge_info_t *edge) {
+    if (!edge || !edge->properties_json) {
         return 0;
     }
     yyjson_doc *doc = yyjson_read(edge->properties_json, strlen(edge->properties_json), 0);
@@ -9708,7 +9708,7 @@ static void trace_edge_identity_tree(cbm_sb_t *sb, const trace_edge_context_t *c
     const char *via = trace_predecessor_qn(ctx, edge);
     cbm_tree_cell_str(sb, via ? via : "-", false);
     cbm_tree_cell_str(sb, edge && edge->type ? edge->type : "-", false);
-    int line = trace_call_site_line(edge);
+    int line = trace_edge_site_line(edge);
     if (line > 0) {
         cbm_tree_cell_int(sb, line, false);
     } else {
@@ -10681,7 +10681,7 @@ static yyjson_mut_val *bfs_to_tree_json(yyjson_mut_doc *doc, cbm_traverse_result
             } else {
                 yyjson_mut_arr_add_null(doc, row);
             }
-            int line = trace_call_site_line(predecessor);
+            int line = trace_edge_site_line(predecessor);
             if (line > 0) {
                 yyjson_mut_arr_add_int(doc, row, line);
             } else {
