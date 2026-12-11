@@ -2669,7 +2669,10 @@ static es_specifier_t es_specifier_kind(const cbm_pipeline_ctx_t *ctx, const cha
     }
     const CBMHashTable *pkgmap = cbm_pipeline_get_pkgmap();
     if (pkgmap && cbm_ht_has(pkgmap, package)) {
-        return ES_SPECIFIER_OTHER; /* a package of the tree */
+        /* The exact package/prefix lookup runs before this classifier.
+         * Its miss is not permission to bind a workspace import to a
+         * same-named unrelated symbol (#2869). Keep it unresolved. */
+        return ES_SPECIFIER_EXTERNAL;
     }
     if (node_builtin_module(spec) || pkgmap_declares_npm_dependency(pkgmap, package)) {
         return ES_SPECIFIER_EXTERNAL;

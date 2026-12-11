@@ -1112,6 +1112,67 @@ static int ei_es_unbound_import_case(int pad) {
     return ok;
 }
 
+/* #2869: missing build outputs of a known workspace package cannot bind
+ * either its root or subpath to an unrelated test-local callable. */
+static int ei_es_workspace_missing_output_case(int pad) {
+    enum { MAX_FILES = 80 };
+    EILangFile f[MAX_FILES];
+    char names[MAX_FILES][64];
+    int n = 0;
+    f[n++] = (EILangFile){"package.json", "{\"name\":\"root\",\"private\":true}\n"};
+    f[n++] = (EILangFile){"pkgs/config/package.json",
+                          "{\"name\":\"@acme/config\",\"main\":\"src/index.ts\","
+                          "\"exports\":{\".\":{\"types\":\"./src/index.ts\","
+                          "\"import\":\"./dist/index.js\"},\"./xdg-paths\":{"
+                          "\"types\":\"./src/xdg-paths.ts\",\"import\":\"./dist/xdg-paths.js\"}}}\n"};
+    f[n++] = (EILangFile){"pkgs/config/src/xdg-paths.ts",
+                          "export function getStatePath() { return '/state'; }\n"};
+    f[n++] = (EILangFile){"pkgs/config/src/index.ts",
+                          "export { getStatePath } from './xdg-paths';\n"};
+    f[n++] = (EILangFile){"pkgs/app/package.json",
+                          "{\"name\":\"@acme/app\",\"dependencies\":{"
+                          "\"@acme/config\":\"workspace:*\"}}\n"};
+    f[n++] = (EILangFile){"pkgs/app/src/use-root.ts",
+                          "import { getStatePath } from '@acme/config';\n"
+                          "export function viaRoot() { return getStatePath(); }\n"};
+    f[n++] = (EILangFile){"pkgs/app/src/use-subpath.ts",
+                          "import { getStatePath } from '@acme/config/xdg-paths';\n"
+                          "export function viaSubpath() { return getStatePath(); }\n"};
+    f[n++] = (EILangFile){"pkgs/other/src/decoy.test.ts",
+                          "import { it } from 'vitest';\n"
+                          "it('x', () => { const config = (flow: string) => flow.length;"
+                          " config('a'); });\n"};
+    for (int i = 0; i < pad && n < MAX_FILES; i++) {
+        snprintf(names[n], sizeof(names[n]), "pad/mod_%02d.ts", i);
+        f[n] = (EILangFile){names[n], "export const filler = 0;\n"};
+        n++;
+    }
+    EILangProj lp;
+    cbm_store_t *store = ei_index_files(&lp, f, n);
+    int ok = store != NULL;
+    const char *from[] = {"pkgs/app/src/use-root.ts", "pkgs/app/src/use-subpath.ts"};
+    const char *decoy = "pkgs/other/src/decoy.test.ts";
+    for (size_t i = 0; store && i < sizeof(from) / sizeof(from[0]); i++) {
+        int imports = ei_file_to_file_edges(store, lp.project, from[i], decoy, "IMPORTS");
+        int calls = ei_file_to_file_edges(store, lp.project, from[i], decoy, "CALLS");
+        if (imports != 0 || calls != 0) {
+            fprintf(stderr, "  [workspace miss pad=%d] %s: IMPORTS=%d CALLS=%d\n",
+                    pad, from[i], imports, calls);
+            ok = 0;
+        }
+    }
+    ei_cleanup(&lp, store);
+    return ok;
+}
+
+TEST(ei_es_workspace_missing_output_never_binds_decoy) {
+    int sequential_ok = ei_es_workspace_missing_output_case(0);
+    int parallel_ok = ei_es_workspace_missing_output_case(60);
+    ASSERT_TRUE(sequential_ok);
+    ASSERT_TRUE(parallel_ok);
+    PASS();
+}
+
 TEST(ei_es_import_of_missing_file_or_external_package_binds_nothing) {
     /* Both legs run before asserting so a failure diagnoses both drivers. */
     int sequential_ok = ei_es_unbound_import_case(0);
@@ -3514,6 +3575,7 @@ SUITE(edge_imports) {
     RUN_TEST(ei_typescript_re_export);
     RUN_TEST(ei_typescript_type_import);
     RUN_TEST(ei_es_import_of_missing_file_or_external_package_binds_nothing);
+    RUN_TEST(ei_es_workspace_missing_output_never_binds_decoy);
 
     /* ── GREEN GUARDS — Go (must stay passing) ── */
     RUN_TEST(ei_go_same_module_import);
