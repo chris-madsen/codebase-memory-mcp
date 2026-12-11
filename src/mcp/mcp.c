@@ -11434,16 +11434,31 @@ static void trace_coverage_add_gap(trace_gaps_t *gaps, const cbm_node_t *caller,
 static void trace_coverage_match_site(trace_coverage_match_t *match, const char *rel_path,
                                       yyjson_val *site) {
     const char *caller = yyjson_get_str(yyjson_obj_get(site, "caller"));
-    const char *leaf = yyjson_get_str(yyjson_obj_get(site, "leaf"));
-    const char *reason = yyjson_get_str(yyjson_obj_get(site, "reason"));
+    yyjson_val *leaf_val = yyjson_obj_get(site, "leaf");
+    yyjson_val *reason_val = yyjson_obj_get(site, "reason");
+    const char *leaf = yyjson_get_str(leaf_val);
+    const char *reason = yyjson_get_str(reason_val);
     const cbm_node_t *caller_node =
         match->callers && caller ? cbm_ht_get(match->callers, caller) : NULL;
-    int line = yyjson_get_int(yyjson_obj_get(site, "line"));
+    yyjson_val *line_val = yyjson_obj_get(site, "line");
+    int64_t raw_line = yyjson_is_int(line_val) ? yyjson_get_sint(line_val) : 0;
+    bool valid_line = yyjson_is_int(line_val) && raw_line > 0 && raw_line <= INT_MAX;
+    int line = valid_line ? (int)raw_line : 0;
     /* The producer joins the exact byte span to the extractor's innermost
      * caller. Check its file and source range too; never match a containing
      * factory merely because its range overlaps. */
     if (caller_node && caller_node->file_path && strcmp(caller_node->file_path, rel_path) == 0 &&
         (line <= 0 || (line >= caller_node->start_line && line <= caller_node->end_line))) {
+        /* Only current, well-formed source coordinates and complete strings can
+         * become verified previews. In particular do not narrow 64-bit lines
+         * to int before validating, or accept NUL-truncated source identities. */
+        if ((line_val && !valid_line) ||
+            (leaf_val && (!leaf || !leaf[0] || yyjson_get_len(leaf_val) != strlen(leaf))) ||
+            (reason_val && (!reason || !reason[0] || yyjson_get_len(reason_val) != strlen(reason)))) {
+            match->unresolved_out = true;
+            if (match->gaps) match->gaps->partial = true;
+            return;
+        }
         if (match->gaps && match->gaps->files <= TRACE_GAP_FILES &&
             caller_node->project && strcmp(caller_node->project, match->project) == 0)
             trace_coverage_add_gap(match->gaps, caller_node, line, leaf, reason);
@@ -11457,9 +11472,9 @@ static void trace_coverage_match_site(trace_coverage_match_t *match, const char 
 }
 
 static void trace_coverage_match_row(trace_coverage_match_t *match, const cbm_coverage_row_t *row) {
-    yyjson_doc *detail = yyjson_read(row->detail, strlen(row->detail), 0);
+    yyjson_doc *detail = row->detail ? yyjson_read(row->detail, strlen(row->detail), 0) : NULL;
     yyjson_val *sites = detail ? yyjson_doc_get_root(detail) : NULL;
-    if (!yyjson_is_arr(sites)) {
+    if (!yyjson_is_arr(sites) || yyjson_arr_size(sites) == 0) {
         match->unresolved_out = true;
         if (match->gaps) match->gaps->partial = true;
     } else {
@@ -11467,10 +11482,12 @@ static void trace_coverage_match_row(trace_coverage_match_t *match, const cbm_co
         size_t max;
         yyjson_val *site;
         yyjson_arr_foreach(sites, idx, max, site) {
-            if (!yyjson_is_obj(site) || yyjson_get_bool(yyjson_obj_get(site, "truncated"))) {
+            if (!coverage_site_has_exact_identity(site) ||
+                !yyjson_get_str(yyjson_obj_get(site, "caller"))) {
                 match->unresolved_out = true;
                 if (match->gaps) match->gaps->partial = true;
-                break;
+                if (!match->gaps) break;
+                continue; /* Keep any independently valid sites after the damaged record. */
             }
             trace_coverage_match_site(match, row->rel_path, site);
         }

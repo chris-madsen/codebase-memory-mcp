@@ -11173,6 +11173,40 @@ TEST(tool_trace_path_unresolved_outbound_source) {
         }
         free(inner); free(response);
     }
+    /* A damaged identity or overflowing line is not a verified callsite.
+     * Preserve valid evidence after a damaged record instead of dropping it. */
+    const char *bad_details[] = {
+        "[{\"caller\":\"test-project.Caller\\u0000suffix\",\"line\":2,\"leaf\":\"bad\",\"reason\":\"local_callable_unresolved\"},"
+        "{\"caller\":\"test-project.Target\",\"line\":3,\"leaf\":\"load\",\"reason\":\"method_not_in_registry\"}]",
+        "[{\"caller\":\"test-project.Caller\",\"line\":4294967298,\"leaf\":\"bad\",\"reason\":\"local_callable_unresolved\"},"
+        "{\"caller\":\"test-project.Target\",\"line\":3,\"leaf\":\"load\",\"reason\":\"method_not_in_registry\"}]",
+        "[{\"caller\":\"test-project.Caller\",\"line\":2,\"leaf\":\"bad\\u0000suffix\",\"reason\":\"local_callable_unresolved\"},"
+        "{\"caller\":\"test-project.Target\",\"line\":3,\"leaf\":\"load\",\"reason\":\"method_not_in_registry\"}]",
+        "[{\"caller\":\"test-project.Caller\",\"line\":2,\"leaf\":\"bad\",\"reason\":\"local_callable_unresolved\",\"truncated\":\"true\"},"
+        "{\"caller\":\"test-project.Target\",\"line\":3,\"leaf\":\"load\",\"reason\":\"method_not_in_registry\"}]",
+        "[]"
+    };
+    for (size_t i = 0; i < sizeof(bad_details) / sizeof(bad_details[0]); i++) {
+        cbm_coverage_row_t bad = row;
+        bad.detail = bad_details[i];
+        ASSERT_EQ(cbm_store_coverage_replace_ex(st, project, &bad, 1, &meta), CBM_STORE_OK);
+        char *response = cbm_mcp_handle_tool(srv, "trace_path", args);
+        char *inner = extract_text_content(response);
+        ASSERT_NOT_NULL(inner);
+        yyjson_doc *doc = yyjson_read(inner, strlen(inner), 0);
+        ASSERT_NOT_NULL(doc);
+        yyjson_val *root = yyjson_doc_get_root(doc);
+        yyjson_val *gaps = yyjson_obj_get(root, "unresolved_outbound_callsites");
+        ASSERT_TRUE(yyjson_is_true(yyjson_obj_get(root, "unresolved_outbound_callsites_partial")));
+        ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(root, "callees_total_relation")), "unknown");
+        if (i < 4) {
+            ASSERT_EQ(yyjson_arr_size(gaps), 1U);
+            ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(yyjson_arr_get(gaps, 0), "leaf")), "load");
+        } else {
+            ASSERT_NULL(gaps);
+        }
+        yyjson_doc_free(doc); free(inner); free(response);
+    }
     meta.generation = "stale-generation";
     ASSERT_EQ(cbm_store_coverage_replace_ex(st, project, &row, 1, &meta), CBM_STORE_OK);
     char *response = cbm_mcp_handle_tool(srv, "trace_path", args);
