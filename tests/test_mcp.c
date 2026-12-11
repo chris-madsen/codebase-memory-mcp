@@ -11878,12 +11878,13 @@ TEST(tool_trace_evidence_directory_preserves_edges) {
     ASSERT_GT(root_id, 0);
     for (int i = 0; i < 16; i++) {
         char name[32], qn[256], properties[256];
+        const char *caller_file = i % 2 ? "packages/server/src/adapters/alternate.ts" : file;
         snprintf(name, sizeof(name), "caller_%02d", i);
         snprintf(qn, sizeof(qn), "%s.%s", prefix, name);
         snprintf(properties, sizeof(properties), "{\"line\":%d,\"callee\":\"alias_%02d\","
                  "\"strategy\":\"lsp_ts_import\",\"confidence\":0.95}", i + 10, i);
         cbm_node_t node = {.project = project, .label = "Function", .name = name,
-                           .qualified_name = qn, .file_path = file,
+                           .qualified_name = qn, .file_path = caller_file,
                            .start_line = i + 10, .end_line = i + 10};
         int64_t caller_id = cbm_store_upsert_node(st, &node);
         ASSERT_GT(caller_id, 0);
@@ -11921,8 +11922,7 @@ TEST(tool_trace_evidence_directory_preserves_edges) {
         ASSERT_STR_EQ(expanded, expected);
         ASSERT_TRUE(trace_fixture_expand(refs, via, expanded, sizeof(expanded)));
         ASSERT_STR_EQ(expanded, root_qn);
-        ASSERT_TRUE(trace_fixture_expand(refs, path, expanded, sizeof(expanded)));
-        ASSERT_STR_EQ(expanded, file);
+        ASSERT_STR_EQ(path, n % 2 ? "packages/server/src/adapters/alternate.ts" : file);
         ASSERT_EQ(hop, 1);
         ASSERT_STR_EQ(strategy, "lsp");
         ASSERT_STR_EQ(confidence, "0.95");

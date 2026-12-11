@@ -10247,7 +10247,8 @@ static void trace_sources_tree(cbm_sb_t *sb, const trace_sources_t *sources, boo
             cells[i * 3 + 2] = sources->rows[i].text;
         }
         const bool strings[] = {true, false, true};
-        const bool prefixes[] = {true, false, false};
+        /* Evidence citations must not require cross-table reference decoding. */
+        const bool prefixes[] = {false, false, false};
         cbm_tree_table_rows_profiled(sb, "verified_callsites", sources->count,
                                      cols, 3, cells, strings, prefixes);
     }
@@ -11412,8 +11413,9 @@ static char *bfs_profiled_evidence_tree(const char *key, cbm_traverse_result_t *
                                   "via_qn", "edge_type", "site_line", "site_file", "site_callee"};
     const bool strings_with_test[] = {true, false, false, true, false, true, true, false, true, true};
     const bool strings_no_test[] = {true, false, true, false, true, true, false, true, true};
-    const bool prefixes_with_test[] = {true, false, false, false, false, true, false, false, true, false};
-    const bool prefixes_no_test[] = {true, false, false, false, true, false, false, true, false};
+    /* Keep site_file literal even when QNs use a compact directory. */
+    const bool prefixes_with_test[] = {true, false, false, false, false, true, false, false, false, false};
+    const bool prefixes_no_test[] = {true, false, false, false, true, false, false, false, false};
     if (tr->visited_count < 2) return NULL;
     int ncols = include_tests ? COLS : COLS - 1;
     typedef struct { char hop[32], confidence[48], line[32]; char *callee; } trace_cell_storage_t;

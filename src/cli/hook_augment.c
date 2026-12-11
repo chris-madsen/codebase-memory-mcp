@@ -1804,7 +1804,8 @@ static char *ha_lifecycle_json_from_root(cbm_mcp_server_t *srv, yyjson_val *root
                    "Definitions: batch exact names via search_graph. Answer from verified_start_lines; "
                    "batch snippets only for missing/ambiguous declarations. "
                    "Calls: trace_path(include_source=true); batch one context=0 search for named hypotheses/aliases; no secondary traces. "
-                   "Batch coverage and source gaps; reuse verified source. Native read/grep only if CBM lacks evidence. "
+                   "Batch coverage and narrow callsite gaps, not secondary bodies. "
+                   "Reuse verified source. Native read/grep only if CBM lacks evidence. "
                    "Never guess paths/QNs. Coverage for edges, absence, completeness or uncertainty, not verified positives. "
                    "Cite edge site_file:site_line. Clean coverage is not proof of completeness. Qualify gaps; follow pages.";
     }
