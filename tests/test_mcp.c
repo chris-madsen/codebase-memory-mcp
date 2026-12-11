@@ -16977,6 +16977,49 @@ TEST(search_code_lines_includes_classified_hits_and_pages) {
     ASSERT_NOT_NULL(strstr(inner, "\"total\":0"));
     ASSERT_NOT_NULL(strstr(inner, "\"warning\":"));
     free(inner); free(response);
+    /* Small, explicitly scoped matching-line searches can certify the raw
+     * row without duplicating source. A stale index must not certify it. */
+    for (int fresh = 1; fresh >= 0; fresh--) {
+        ASSERT_EQ(record_main_go_hash(cbm_mcp_server_store(srv), tmp, fresh != 0, true), CBM_STORE_OK);
+        response = cbm_mcp_handle_tool(srv, "search_code",
+            "{\"project\":\"test-project\",\"pattern\":\"HandleRequest|ProcessOrder\","
+            "\"mode\":\"lines\",\"path_filter\":\"^main[.]go$\",\"context\":0,"
+            "\"raw_limit\":1,\"raw_offset\":1,\"format\":\"json\"}");
+        inner = extract_text_content(response);
+        ASSERT_NOT_NULL(inner);
+        yyjson_doc *doc = yyjson_read(inner, strlen(inner), 0);
+        ASSERT_NOT_NULL(doc);
+        yyjson_val *root = yyjson_doc_get_root(doc);
+        ASSERT_EQ(yyjson_get_int(yyjson_obj_get(root, "returned")), 1);
+        ASSERT_NULL(yyjson_obj_get(root, "source_context"));
+        yyjson_val *verified = yyjson_obj_get(root, "verified_match_offsets");
+        if (fresh) {
+            ASSERT_EQ(yyjson_arr_size(verified), 1U);
+            ASSERT_EQ(yyjson_get_int(yyjson_arr_get(verified, 0)), 1);
+            ASSERT_NOT_NULL(yyjson_get_str(yyjson_obj_get(root, "verified_match_generation")));
+        } else {
+            ASSERT_NULL(verified);
+            ASSERT_NULL(yyjson_obj_get(root, "verified_match_generation"));
+        }
+        yyjson_doc_free(doc); free(inner); free(response);
+    }
+    ASSERT_EQ(record_main_go_hash(cbm_mcp_server_store(srv), tmp, true, true), CBM_STORE_OK);
+    response = cbm_mcp_handle_tool(srv, "search_code",
+        "{\"project\":\"test-project\",\"pattern\":\"HandleRequest|ProcessOrder\","
+        "\"mode\":\"lines\",\"path_filter\":\"^main[.]go$\",\"context\":0,\"raw_limit\":2}");
+    inner = extract_text_content(response);
+    ASSERT_NOT_NULL(inner);
+    ASSERT_NOT_NULL(strstr(inner, "verified_match_offsets"));
+    ASSERT_NOT_NULL(strstr(inner, "verified_match_generation"));
+    ASSERT_NULL(strstr(inner, "source_context:"));
+    free(inner); free(response);
+    response = cbm_mcp_handle_tool(srv, "search_code",
+        "{\"project\":\"test-project\",\"pattern\":\"HandleRequest|ProcessOrder\","
+        "\"mode\":\"lines\",\"context\":0,\"raw_limit\":2}");
+    inner = extract_text_content(response);
+    ASSERT_NOT_NULL(inner);
+    ASSERT_NULL(strstr(inner, "verified_match_offsets"));
+    free(inner); free(response);
     /* Context is opt-in, bounded, and from the same verified file bytes. A stale
      * index may still have raw live matches but cannot certify their context. */
     for (int fresh = 1; fresh >= 0; fresh--) {
