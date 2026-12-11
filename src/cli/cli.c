@@ -2011,11 +2011,11 @@ static const char skill_content[] =
     "directly; do not run graph searches that cannot answer the question.\n"
     "\n"
     "## Tracing Workflow\n"
-    "1. `search_graph(name_pattern=\".*FuncName.*\")` — discover exact name\n"
-    "2. `trace_path(function_name=\"exact QN\", direction=\"both\", depth=2)` — match requested depth/direction.\n"
+    "1. For a known symbol, start with trace_path and get_code_snippet using its short name or exact QN in parallel; search_graph only if ambiguous or missing.\n"
+    "2. `trace_path(function_name=\"exact QN\", direction=\"both\", depth=2, include_evidence=true)` — match requested depth/direction; account for every recorded hop=1 node before indirect rows.\n"
     "3. Calls-mode `trace_path`: QN/hop rows, not edge pairs by default. "
     "`include_evidence=true` identifies one recorded shortest-path edge per row "
-    "(via_qn, edge_type, site_line if recorded). Do not infer adjacency from hop levels; "
+    "(via_qn, edge_type, site_line and site_file if recorded). Verify cited locations. Do not infer adjacency from hop levels; "
     "use `query_graph` when all or alternate exact edges are needed.\n"
     "4. Use `detect_changes()` only for tasks about local changes or affected symbols.\n"
     "\n"
@@ -2030,7 +2030,7 @@ static const char skill_content[] =
     "plus explicit unresolved limitations.\n"
     "- **Every tier:** after candidate paths are known, call `check_index_coverage` once with "
     "every graph evidence path. For a symbol trace, pass its exact qualified names in symbols. "
-    "Use diagnostics=summary for broad file checks; exact symbols with diagnostics=none; full adds raw detail only when actionable evidence is missing. "
+    "Use diagnostics=summary for broad file checks and scoped symbols; use none/full only for missing site detail. Symbols alone check definition files, not caller scopes. "
     "For negative or exhaustive claims also include the relevant scopes. A clean "
     "result means no recorded gap, not proof of completeness. For partial, skipped, excluded, "
     "stale, pending, or unknown coverage, read/grep the reported ranges or scope before relying on "
@@ -2116,12 +2116,12 @@ static const char skill_content[] =
     "use `query_graph` with Cypher to see actual edges.\n"
     "2. `query_graph` has a 100k row ceiling; check total_relation, truncated and next_cursor. "
     "Use LIMIT only for intentionally bounded queries, not exhaustive claims.\n"
-    "3. `trace_path` needs exact names — use `search_graph(name_pattern=...)` first.\n"
+    "3. `trace_path` accepts an exact QN or a short name; resolve ambiguity with `search_graph`.\n"
     "4. `direction=\"outbound\"` misses cross-service callers — use "
     "`direction=\"both\"`.\n"
     "5. `search_graph` results default to 50 per page — check `has_more` and use `offset`.\n"
-    "6. `search_code` pattern is literal by default; set regex=true for regex. Use compact "
-    "mode and scoped paths first; fetch only needed source ranges.\n";
+    "6. `search_code` pattern is literal by default; set regex=true for regex (including escaped parentheses). Use compact "
+    "mode and scoped paths first; fetch only needed source ranges. Do not duplicate a successful trace with broad full-source search.\n";
 
 /* Byte-exact stock skill before singleton QN and bounded search guidance. */
 static const char released_skill_content_fork_before_qn_guidance[] =

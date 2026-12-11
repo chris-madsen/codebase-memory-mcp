@@ -659,7 +659,7 @@ static const tool_def_t TOOLS[] = {
      "grouped tables.\"},"
      "\"include_evidence\":{\"type\":\"boolean\",\"default\":false,"
      "\"description\":\"Add resolver class, confidence and one canonical shortest-path edge "
-     "(via_qn toward the root, edge_type, site_line if recorded). Not all paths.\"}},"
+     "(via_qn, edge_type, site_line, site_file if recorded). Not all paths.\"}},"
      "\"required\":[\"function_name\",\"project\"]}"},
 
     {"get_code_snippet",
@@ -746,7 +746,7 @@ static const tool_def_t TOOLS[] = {
      "\"mode\":{\"type\":\"string\","
      "\"enum\":[\"compact\",\"full\",\"files\"],\"default\":\"compact\"},"
      "\"context\":{\"type\":\"integer\",\"default\":0,\"minimum\":0,\"maximum\":200},"
-     "\"regex\":{\"type\":\"boolean\",\"default\":false,\"description\":\"False: literal; true: regex.\"},"
+     "\"regex\":{\"type\":\"boolean\",\"default\":false,\"description\":\"Literal unless regex=true; use ( directly in literal mode.\"},"
      "\"debug\":{\"type\":\"boolean\",\"default\":false,"
      "\"description\":\"Add scope_ms/scan_ms/enrich_ms phase timings.\"},"
      "\"limit\":{\"type\":\"integer\","
@@ -799,7 +799,7 @@ static const tool_def_t TOOLS[] = {
      "\"project\"]}"},
 
     {"check_index_coverage",
-     "Best-effort freshness and gaps; needs paths/scopes. summary: counts; symbols: sites; full: raw. "
+     "Freshness/gaps; needs paths/scopes or symbols. summary: compact; full: raw. "
      "Clean does not prove completeness.",
      "{\"type\":\"object\",\"properties\":{"
      "\"project\":{\"type\":\"string\"},"
@@ -808,7 +808,7 @@ static const tool_def_t TOOLS[] = {
      "\"path_offset\":{\"type\":\"integer\",\"default\":0,\"minimum\":0},"
      "\"scopes\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"maxItems\":32},"
      "\"symbols\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"minItems\":1,"
-     "\"maxItems\":5000,\"description\":\"Exact caller/candidate QNs; omit for full-file diagnostics.\"},"
+     "\"maxItems\":5000,\"description\":\"Exact QNs; alone checks their own files only.\"},"
      "\"scope_limit\":{\"type\":\"integer\",\"default\":20,\"minimum\":1,\"maximum\":1000},"
      "\"scope_offset\":{\"type\":\"integer\",\"default\":0,\"minimum\":0},"
      "\"diagnostics\":{\"type\":\"string\",\"enum\":[\"none\",\"summary\",\"full\"],\"default\":\"none\"},"
@@ -7464,13 +7464,13 @@ static bool coverage_add_ranges(yyjson_mut_doc *doc, yyjson_mut_val *row, const 
     return emitted > 0;
 }
 
-/* Exact caller/candidate selection or explicit unscoped summary; neither changes
+/* Exact caller/candidate selection or compact summary; neither changes
  * stored data or the file-level coverage verdict. Unknown/truncated rows stay marked. */
 static bool coverage_add_scoped_sites(yyjson_mut_doc *doc, yyjson_mut_val *item,
                                      const cbm_coverage_row_t *row,
                                      const CBMHashTable *symbols, bool summary) {
     bool summarize = summary && !symbols;
-    if ((!symbols && !summarize) || !row->kind || strcmp(row->kind, "unresolved_calls") != 0)
+    if ((!symbols && !summary) || !row->kind || strcmp(row->kind, "unresolved_calls") != 0)
         return false;
     yyjson_doc *parsed = row->detail ? yyjson_read(row->detail, strlen(row->detail), 0) : NULL;
     yyjson_val *sites = parsed ? yyjson_doc_get_root(parsed) : NULL;
@@ -7478,7 +7478,7 @@ static bool coverage_add_scoped_sites(yyjson_mut_doc *doc, yyjson_mut_val *item,
         yyjson_mut_obj_add_bool(doc, item, "sites_complete", false);
         if (parsed)
             yyjson_doc_free(parsed);
-        if (summarize) {
+        if (summary) {
             yyjson_mut_obj_add_bool(doc, item, "site_details_omitted", true);
             return true;
         }
@@ -7505,7 +7505,22 @@ static bool coverage_add_scoped_sites(yyjson_mut_doc *doc, yyjson_mut_val *item,
         }
         if (summarize)
             continue;
-        yyjson_mut_val *copy = yyjson_val_mut_copy(doc, site);
+        yyjson_mut_val *copy = NULL;
+        if (summary) {
+            if (uncertain)
+                continue; /* sites_complete=false explicitly represents unknown rows. */
+            copy = yyjson_mut_obj(doc);
+            const char *keys[] = {"line", "leaf", "reason"};
+            for (size_t k = 0; copy && k < sizeof(keys) / sizeof(keys[0]); k++) {
+                yyjson_val *v = yyjson_obj_get(site, keys[k]);
+                if (v && !yyjson_mut_obj_add_val(doc, copy, keys[k], yyjson_val_mut_copy(doc, v))) {
+                    copy = NULL;
+                    break;
+                }
+            }
+        } else {
+            copy = yyjson_val_mut_copy(doc, site);
+        }
         if (!copy || !yyjson_mut_arr_append(matched, copy)) {
             yyjson_doc_free(parsed);
             yyjson_mut_obj_add_bool(doc, item, "sites_complete", false);
@@ -7513,9 +7528,9 @@ static bool coverage_add_scoped_sites(yyjson_mut_doc *doc, yyjson_mut_val *item,
         }
     }
     yyjson_mut_obj_add_uint(doc, item, "recorded_sites", total);
-    if (summarize) {
+    if (summary)
         yyjson_mut_obj_add_bool(doc, item, "site_details_omitted", true);
-    } else {
+    if (symbols) {
         yyjson_mut_obj_add_val(doc, item, "sites", matched);
         yyjson_mut_obj_add_uint(doc, item, "matched_sites", selected);
         yyjson_mut_obj_add_uint(doc, item, "outside_symbol_scope", total - selected);
@@ -7666,18 +7681,20 @@ static char *handle_check_index_coverage(cbm_mcp_server_t *srv, const char *args
     yyjson_val *scopes = aroot ? yyjson_obj_get(aroot, "scopes") : NULL;
     size_t path_count = paths && yyjson_is_arr(paths) ? yyjson_arr_size(paths) : 0U;
     size_t scope_count = scopes && yyjson_is_arr(scopes) ? yyjson_arr_size(scopes) : 0U;
+    yyjson_val *symbol_args = aroot ? yyjson_obj_get(aroot, "symbols") : NULL;
+    bool infer_paths = path_count == 0U && scope_count == 0U && symbol_args;
+    char *derived_paths[COVERAGE_PATH_MAX] = {0};
     if (!aroot || (paths && !yyjson_is_arr(paths)) || (scopes && !yyjson_is_arr(scopes)) ||
-        (path_count == 0U && scope_count == 0U) || path_count > COVERAGE_PATH_MAX ||
+        (!infer_paths && path_count == 0U && scope_count == 0U) || path_count > COVERAGE_PATH_MAX ||
         scope_count > COVERAGE_SCOPE_MAX) {
         if (adoc) {
             yyjson_doc_free(adoc);
         }
         free(project);
         return cbm_mcp_text_result(
-            "paths or scopes is required (arrays; max 128 paths and 32 scopes)", true);
+            "paths or scopes is required unless exact symbols are supplied (max 128 paths, 32 scopes)", true);
     }
 
-    yyjson_val *symbol_args = yyjson_obj_get(aroot, "symbols");
     CBMHashTable *symbols = NULL;
     if (symbol_args) {
         size_t count = yyjson_is_arr(symbol_args) ? yyjson_arr_size(symbol_args) : 0;
@@ -7695,7 +7712,27 @@ static char *handle_check_index_coverage(cbm_mcp_server_t *srv, const char *args
                     valid = false;
                     break;
                 }
+                if (infer_paths) {
+                    char rel[CBM_SZ_4K];
+                    if (coverage_normalize_rel(node.file_path, false, rel, sizeof(rel)) != COVERAGE_PATH_OK) {
+                        valid = false;
+                    } else {
+                        size_t n = 0;
+                        while (n < path_count && strcmp(derived_paths[n], rel) != 0)
+                            n++;
+                        if (n == path_count) {
+                            if (path_count == COVERAGE_PATH_MAX ||
+                                !(derived_paths[path_count] = cbm_strdup(rel))) {
+                                valid = false;
+                            } else {
+                                path_count++;
+                            }
+                        }
+                    }
+                }
                 free_node_contents(&node);
+                if (!valid)
+                    break;
                 cbm_ht_set(symbols, qn, symbols);
                 if (!cbm_ht_has(symbols, qn)) {
                     valid = false;
@@ -7705,9 +7742,11 @@ static char *handle_check_index_coverage(cbm_mcp_server_t *srv, const char *args
         }
         if (!valid) {
             cbm_ht_free(symbols);
+            for (size_t i = 0; infer_paths && i < path_count; i++)
+                free(derived_paths[i]);
             yyjson_doc_free(adoc);
             free(project);
-            return cbm_mcp_text_result("symbols requires 1..5000 existing exact qualified names", true);
+            return cbm_mcp_text_result("symbols requires 1..5000 existing exact qualified names; inferred paths must be valid and at most 128 (otherwise specify paths/scopes)", true);
         }
     }
 
@@ -7739,10 +7778,12 @@ static char *handle_check_index_coverage(cbm_mcp_server_t *srv, const char *args
     yyjson_mut_doc_set_root(doc, root);
     yyjson_mut_obj_add_strcpy(doc, root, "project", project);
     yyjson_mut_obj_add_str(doc, root, "signal", "best_effort");
-    if (summary && !symbols)
+    if (summary)
         yyjson_mut_obj_add_str(doc, root, "summary_note",
-                              "Unscoped unresolved site details omitted; repeat with diagnostics=full "
-                              "or exact symbols to inspect them.");
+                              "Site details reduced; use diagnostics=none with exact symbols or diagnostics=full for details.");
+    if (infer_paths)
+        yyjson_mut_obj_add_str(doc, root, "path_scope",
+                              "Inferred symbol definition files only; specify paths/scopes for callers or negative claims.");
     if (symbols)
         yyjson_mut_obj_add_str(doc, root, "symbol_scope",
                               "exact caller/candidate within requested paths/scopes; omit symbols for all sites");
@@ -7776,13 +7817,13 @@ static char *handle_check_index_coverage(cbm_mcp_server_t *srv, const char *args
     size_t idx;
     size_t max;
     yyjson_val *value;
-    if (paths) {
-        yyjson_arr_foreach(paths, idx, max, value) {
+    if (path_count) {
+        for (idx = 0; idx < path_count; idx++) {
             if (idx < (size_t)path_offset || idx >= (size_t)path_offset + (size_t)path_limit) {
                 continue;
             }
             yyjson_mut_val *item = yyjson_mut_obj(doc);
-            const char *input = yyjson_is_str(value) ? yyjson_get_str(value) : NULL;
+            const char *input = infer_paths ? derived_paths[idx] : yyjson_get_str(yyjson_arr_get(paths, idx));
             yyjson_mut_obj_add_strcpy(doc, item, "requested_path", input ? input : "");
             char rel[CBM_SZ_4K];
             coverage_path_result_t normalized =
@@ -7933,6 +7974,8 @@ static char *handle_check_index_coverage(cbm_mcp_server_t *srv, const char *args
     char *json = yy_doc_to_str(doc);
     yyjson_mut_doc_free(doc);
     cbm_ht_free(symbols);
+    for (size_t i = 0; infer_paths && i < path_count; i++)
+        free(derived_paths[i]);
     yyjson_doc_free(adoc);
     free(diagnostics);
     if (have_meta) {
@@ -9686,23 +9729,34 @@ static const cbm_edge_info_t *trace_predecessor_edge(const trace_edge_context_t 
 
 /* Evidence belongs to the selected edge, not to an arbitrary incident edge.
  * The full traversal (not the page) owns endpoint identities. */
-static const char *trace_predecessor_qn(const trace_edge_context_t *ctx,
-                                       const cbm_edge_info_t *edge) {
-    if (!ctx || !ctx->full || !edge) {
+static const cbm_node_t *trace_node_by_id(const trace_edge_context_t *ctx, int64_t id) {
+    if (!ctx || !ctx->full)
         return NULL;
-    }
-    int64_t id = ctx->inbound ? edge->target_id : edge->source_id;
     for (int i = 0; i < ctx->root_count; i++) {
-        if (ctx->roots[i].id == id) {
-            return ctx->roots[i].qualified_name;
-        }
+        if (ctx->roots[i].id == id)
+            return &ctx->roots[i];
     }
     for (int i = 0; i < ctx->full->visited_count; i++) {
-        if (ctx->full->visited[i].node.id == id) {
-            return ctx->full->visited[i].node.qualified_name;
-        }
+        if (ctx->full->visited[i].node.id == id)
+            return &ctx->full->visited[i].node;
     }
     return NULL;
+}
+
+static const char *trace_predecessor_qn(const trace_edge_context_t *ctx,
+                                       const cbm_edge_info_t *edge) {
+    if (!ctx || !edge)
+        return NULL;
+    const cbm_node_t *node = trace_node_by_id(ctx, ctx->inbound ? edge->target_id : edge->source_id);
+    return node ? node->qualified_name : NULL;
+}
+
+/* A recorded callsite is in the source endpoint's file, not the target's.
+ * It remains indexed evidence, not proof that the current source is fresh. */
+static const char *trace_edge_site_file(const trace_edge_context_t *ctx,
+                                        const cbm_edge_info_t *edge) {
+    const cbm_node_t *source = edge ? trace_node_by_id(ctx, edge->source_id) : NULL;
+    return source && source->file_path && source->file_path[0] ? source->file_path : NULL;
 }
 
 static int trace_edge_site_line(const cbm_edge_info_t *edge) {
@@ -9727,6 +9781,8 @@ static void trace_edge_identity_tree(cbm_sb_t *sb, const trace_edge_context_t *c
     } else {
         cbm_tree_cell_str(sb, "-", false);
     }
+    const char *file = line > 0 ? trace_edge_site_file(ctx, edge) : NULL;
+    cbm_tree_cell_str(sb, file ? file : "-", false);
 }
 
 /* Return the serialized argument-expression array from the selected canonical
@@ -9855,7 +9911,7 @@ static void bfs_to_toon_table(cbm_sb_t *sb, const char *key, cbm_traverse_result
         }
         visible++;
     }
-    const char *cols[10] = {"qn", "hop"};
+    const char *cols[11] = {"qn", "hop"};
     int ncols = 2;
     if (risk_labels) {
         cols[ncols++] = "risk";
@@ -9875,6 +9931,7 @@ static void bfs_to_toon_table(cbm_sb_t *sb, const char *key, cbm_traverse_result
         cols[ncols++] = "via_qn";
         cols[ncols++] = "edge_type";
         cols[ncols++] = "site_line";
+        cols[ncols++] = "site_file";
     }
     cbm_tree_table_header(sb, key, visible, cols, ncols);
     for (int i = 0; i < tr->visited_count; i++) {
@@ -10610,6 +10667,7 @@ static yyjson_mut_val *bfs_to_tree_json(yyjson_mut_doc *doc, cbm_traverse_result
         yyjson_mut_arr_add_str(doc, cols, "via_qn");
         yyjson_mut_arr_add_str(doc, cols, "edge_type");
         yyjson_mut_arr_add_str(doc, cols, "site_line");
+        yyjson_mut_arr_add_str(doc, cols, "site_file");
     }
     yyjson_mut_obj_add_val(doc, leg, "cols", cols);
     yyjson_mut_val *groups = yyjson_mut_arr(doc);
@@ -10700,6 +10758,11 @@ static yyjson_mut_val *bfs_to_tree_json(yyjson_mut_doc *doc, cbm_traverse_result
             } else {
                 yyjson_mut_arr_add_null(doc, row);
             }
+            const char *file = line > 0 ? trace_edge_site_file(edge_ctx, predecessor) : NULL;
+            if (file)
+                yyjson_mut_arr_add_strcpy(doc, row, file);
+            else
+                yyjson_mut_arr_add_null(doc, row);
         }
         yyjson_mut_arr_add_val(cur_rows, row);
     }
@@ -10740,7 +10803,7 @@ static void bfs_to_tree_table(cbm_sb_t *sb, const char *key, cbm_traverse_result
              "%s: %d  (rows: name hop%s%s; qn = group prefix empty ? "
              "name : prefix + \".\" + name; \"\" marks empty prefix)\n",
              key, visible, include_tests ? " test" : "",
-             include_evidence ? " strategy confidence via_qn edge_type site_line" : "");
+             include_evidence ? " strategy confidence via_qn edge_type site_line site_file" : "");
     cbm_sb_append(sb, buf);
     cbm_node_hop_t *ordered = visible > 0 ? malloc((size_t)visible * sizeof(*ordered)) : NULL;
     bool ordered_owned = ordered != NULL;
@@ -10838,7 +10901,7 @@ static void bfs_to_adaptive_tree_table(cbm_sb_t *sb, const char *key, cbm_traver
 
 static void trace_emit_omitted_optional_fields_tree(cbm_sb_t *sb, bool risk_labels, bool data_flow,
                                                     bool include_evidence) {
-    char names[CBM_SZ_64] = "";
+    char names[CBM_SZ_128] = "";
     size_t used = 0;
     if (risk_labels) {
         used += (size_t)snprintf(names + used, sizeof(names) - used, "risk");
@@ -10847,7 +10910,7 @@ static void trace_emit_omitted_optional_fields_tree(cbm_sb_t *sb, bool risk_labe
         used += (size_t)snprintf(names + used, sizeof(names) - used, "%sargs", used ? "," : "");
     }
     if (include_evidence) {
-        (void)snprintf(names + used, sizeof(names) - used, "%sstrategy,confidence,via_qn,edge_type,site_line",
+        (void)snprintf(names + used, sizeof(names) - used, "%sstrategy,confidence,via_qn,edge_type,site_line,site_file",
                        used ? "," : "");
     }
     cbm_tree_scalar_str(sb, "omitted_optional_fields", names);
@@ -10869,6 +10932,7 @@ static void trace_emit_omitted_optional_fields_json(yyjson_mut_doc *doc, yyjson_
         yyjson_mut_arr_add_str(doc, names, "via_qn");
         yyjson_mut_arr_add_str(doc, names, "edge_type");
         yyjson_mut_arr_add_str(doc, names, "site_line");
+        yyjson_mut_arr_add_str(doc, names, "site_file");
     }
     yyjson_mut_obj_add_val(doc, root, "omitted_optional_fields", names);
 }
@@ -11586,16 +11650,18 @@ render_trace_output:;
      * visited_count overstated the reachable set (a field-eval agent read
      * callers_total=175 against a handful of visible rows and distrusted
      * the tool). Count with the same filter the emitters apply. */
-    int out_total = 0;
+    int out_total = 0, out_direct = 0;
     for (int i = 0; i < tr_out.visited_count; i++) {
         if (include_tests || !is_test_file(tr_out.visited[i].node.file_path)) {
             out_total++;
+            if (tr_out.visited[i].hop == 1) out_direct++;
         }
     }
-    int in_total = 0;
+    int in_total = 0, in_direct = 0;
     for (int i = 0; i < tr_in.visited_count; i++) {
         if (include_tests || !is_test_file(tr_in.visited[i].node.file_path)) {
             in_total++;
+            if (tr_in.visited[i].hop == 1) in_direct++;
         }
     }
 
@@ -11622,6 +11688,7 @@ render_trace_output:;
         bool flat_trace = render_risk || render_data_flow;
         if (do_outbound) {
             cbm_tree_scalar_int(&sb, "callees_total", out_total);
+            if (render_evidence) cbm_tree_scalar_int(&sb, "recorded_direct_callees", out_direct);
             cbm_tree_scalar_str(&sb, "callees_total_relation", out_relation);
             if (flat_trace) {
                 bfs_to_toon_table(&sb, "callees", &view_out, render_risk, include_tests,
@@ -11642,6 +11709,7 @@ render_trace_output:;
         }
         if (do_inbound) {
             cbm_tree_scalar_int(&sb, "callers_total", in_total);
+            if (render_evidence) cbm_tree_scalar_int(&sb, "recorded_direct_callers", in_direct);
             cbm_tree_scalar_str(&sb, "callers_total_relation", in_relation);
             if (flat_trace) {
                 bfs_to_toon_table(&sb, "callers", &view_in, render_risk, include_tests,
@@ -11716,6 +11784,8 @@ render_trace_output:;
         }
         if (do_outbound) {
             yyjson_mut_obj_add_int(doc, root, "callees_total", out_total);
+            if (include_evidence && emit_optional_fields)
+                yyjson_mut_obj_add_int(doc, root, "recorded_direct_callees", out_direct);
             yyjson_mut_obj_add_str(doc, root, "callees_total_relation", out_relation);
             yyjson_mut_obj_add_val(
                 doc, root, "callees",
@@ -11735,6 +11805,8 @@ render_trace_output:;
         }
         if (do_inbound) {
             yyjson_mut_obj_add_int(doc, root, "callers_total", in_total);
+            if (include_evidence && emit_optional_fields)
+                yyjson_mut_obj_add_int(doc, root, "recorded_direct_callers", in_direct);
             yyjson_mut_obj_add_str(doc, root, "callers_total_relation", in_relation);
             yyjson_mut_obj_add_val(
                 doc, root, "callers",
@@ -16335,7 +16407,7 @@ static char *assemble_search_output_toon(search_result_t *sr, int sr_count, grep
                                          int raw_start, int raw_output, int directory_start,
                                          int directory_output, int raw_limit, int directory_limit,
                                          int match_limit, bool scan_saturated,
-                                         bool warn_literal_pipe, const search_metrics_t *metrics,
+                                         bool warn_literal_regex, const search_metrics_t *metrics,
                                          bool budget_hit, int source_lines_returned) {
     enum { SEARCH_SLOW_MS = 5000 };
     cbm_sb_t sb;
@@ -16562,11 +16634,10 @@ static char *assemble_search_output_toon(search_result_t *sr, int sr_count, grep
         cbm_tree_scalar_int(&sb, "enrich_ms", (long long)metrics->enrich_ms);
     }
     cbm_tree_scalar_int(&sb, "elapsed_ms", (long long)metrics->elapsed_ms);
-    if (warn_literal_pipe) {
+    if (warn_literal_regex) {
         cbm_tree_scalar_str(&sb, "warning",
-                            "pattern contains '|' but regex=false, so it is matched literally "
-                            "(not as alternation). Pass regex=true for 'foo|bar' to mean "
-                            "'foo OR bar'.");
+                            "regex=false matches | and backslash escapes literally. Pass regex=true "
+                            "for alternation or escaped regex syntax.");
     }
     if (metrics->hint_path_filter) {
         cbm_tree_scalar_str(&sb, "hint", SEARCH_CODE_PATH_HINT);
@@ -16585,7 +16656,7 @@ static char *assemble_search_output(
     int gm_count, int result_start, int result_limit, int output_count, int raw_start,
     int raw_output, int directory_start, int directory_output, int raw_limit, int directory_limit,
     int match_limit, int mode, int context_lines, int source_max_lines, const char *root_path,
-    bool scan_saturated, bool warn_literal_pipe, const search_metrics_t *metrics, bool budget_hit,
+    bool scan_saturated, bool warn_literal_regex, const search_metrics_t *metrics, bool budget_hit,
     root_containment_t *containment) {
     enum { MODE_COMPACT = 0, MODE_FULL = 1, MODE_FILES = 2, SEARCH_SLOW_MS = 5000 };
 
@@ -16790,11 +16861,11 @@ static char *assemble_search_output(
 
     /* Warnings: surface common foot-guns instead of leaving them silent. */
     yyjson_mut_val *warnings = yyjson_mut_arr(doc);
-    if (warn_literal_pipe) {
+    if (warn_literal_regex) {
         yyjson_mut_arr_add_strcpy(
             doc, warnings,
-            "pattern contains '|' but regex=false, so it is matched literally (not as "
-            "alternation). Pass regex=true for 'foo|bar' to mean 'foo OR bar'.");
+            "regex=false matches | and backslash escapes literally. Pass regex=true "
+            "for alternation or escaped regex syntax.");
     }
     if (metrics->elapsed_ms >= SEARCH_SLOW_MS) {
         char slow[CBM_SZ_128];
@@ -16836,14 +16907,14 @@ static char *render_search_payload(
     int gm_count, int result_start, int result_limit, int output_count, int raw_start,
     int raw_output, int directory_start, int directory_output, int raw_limit, int directory_limit,
     int match_limit, int mode, int context_lines, int source_max_lines, const char *root_path,
-    bool scan_saturated, bool warn_literal_pipe, const search_metrics_t *metrics, bool budget_hit,
+    bool scan_saturated, bool warn_literal_regex, const search_metrics_t *metrics, bool budget_hit,
     bool json_format, root_containment_t *request_containment) {
     if (mode == 0 && !json_format) {
         return assemble_search_output_toon(sr, sr_count, raw, raw_count, raw_content_truncated,
                                            gm_count, result_start, result_limit, output_count,
                                            raw_start, raw_output, directory_start, directory_output,
                                            raw_limit, directory_limit, match_limit, scan_saturated,
-                                           warn_literal_pipe, metrics, budget_hit, -1);
+                                           warn_literal_regex, metrics, budget_hit, -1);
     }
 
     /* A caller that renders once passes NULL; search_code passes the
@@ -16858,7 +16929,7 @@ static char *render_search_payload(
         sr, sr_count, raw, raw_count, raw_content_truncated, gm_count, result_start, result_limit,
         output_count, raw_start, raw_output, directory_start, directory_output, raw_limit,
         directory_limit, match_limit, mode, context_lines, source_max_lines, root_path,
-        scan_saturated, warn_literal_pipe, metrics, budget_hit, containment);
+        scan_saturated, warn_literal_regex, metrics, budget_hit, containment);
     if (!request_containment) {
         root_containment_free(&local_containment);
     }
@@ -18355,7 +18426,9 @@ static char *handle_search_code(cbm_mcp_server_t *srv, const char *args) {
     metrics.include_phase_timings = cbm_mcp_get_bool_arg(args, "debug");
     /* In literal (non-regex) mode a '|' is matched as a byte, not alternation —
      * a common silent 0-match trap; flagged in the result warnings (#282). */
-    bool pat_has_pipe = pattern && strchr(pattern, '|') != NULL;
+    bool pat_has_regex_syntax = pattern && (strchr(pattern, '|') ||
+        strstr(pattern, "\\(") || strstr(pattern, "\\)") || strstr(pattern, "\\b") ||
+        strstr(pattern, "\\s") || strstr(pattern, "\\d"));
 
     int mode = parse_search_mode(mode_str);
     free(mode_str);
@@ -18843,7 +18916,7 @@ static char *handle_search_code(cbm_mcp_server_t *srv, const char *args) {
     if (directory_output > directory_limit) {
         directory_output = directory_limit;
     }
-    bool warn_literal_pipe = pat_has_pipe && !use_regex;
+    bool warn_literal_regex = pat_has_regex_syntax && !use_regex;
     metrics.hint_path_filter = file_pattern && strchr(file_pattern, '/') && gm_count == 0;
     /* Every render below re-checks each result's file against the root; one
      * containment for the request keeps that to one resolution per file. */
@@ -18853,7 +18926,7 @@ static char *handle_search_code(cbm_mcp_server_t *srv, const char *args) {
         sr, sr_count, raw, raw_count, raw_content_truncated, gm_count, result_start, result_limit,
         output_count, raw_start, raw_output, directory_start, directory_output, raw_limit,
         directory_limit, match_limit, mode, context_lines, source_max_lines, root_path,
-        scan_saturated, warn_literal_pipe, &metrics, false, sc_legacy_json, &request_containment);
+        scan_saturated, warn_literal_regex, &metrics, false, sc_legacy_json, &request_containment);
 
     if (payload && strlen(payload) > byte_budget) {
         free(payload);
@@ -18861,7 +18934,7 @@ static char *handle_search_code(cbm_mcp_server_t *srv, const char *args) {
             sr, sr_count, raw, raw_count, raw_content_truncated, gm_count, result_start,
             result_limit, output_count, raw_start, raw_output, directory_start, directory_output,
             raw_limit, directory_limit, match_limit, mode, context_lines, source_max_lines,
-            root_path, scan_saturated, warn_literal_pipe, &metrics, true, sc_legacy_json,
+            root_path, scan_saturated, warn_literal_regex, &metrics, true, sc_legacy_json,
             &request_containment);
     }
 
@@ -18874,7 +18947,7 @@ static char *handle_search_code(cbm_mcp_server_t *srv, const char *args) {
             sr, sr_count, raw, raw_count, raw_content_truncated, gm_count, result_start,
             result_limit, output_count, raw_start, raw_output, directory_start, directory_output,
             raw_limit, directory_limit, match_limit, mode, context_lines, source_max_lines,
-            root_path, scan_saturated, warn_literal_pipe, &metrics, true, sc_legacy_json,
+            root_path, scan_saturated, warn_literal_regex, &metrics, true, sc_legacy_json,
             &request_containment);
     }
     while (payload && strlen(payload) > byte_budget && directory_output > 0) {
@@ -18884,7 +18957,7 @@ static char *handle_search_code(cbm_mcp_server_t *srv, const char *args) {
             sr, sr_count, raw, raw_count, raw_content_truncated, gm_count, result_start,
             result_limit, output_count, raw_start, raw_output, directory_start, directory_output,
             raw_limit, directory_limit, match_limit, mode, context_lines, source_max_lines,
-            root_path, scan_saturated, warn_literal_pipe, &metrics, true, sc_legacy_json,
+            root_path, scan_saturated, warn_literal_regex, &metrics, true, sc_legacy_json,
             &request_containment);
     }
 
@@ -18901,7 +18974,7 @@ static char *handle_search_code(cbm_mcp_server_t *srv, const char *args) {
                 sr, sr_count, raw, raw_count, raw_content_truncated, gm_count, result_start,
                 result_limit, output_count, raw_start, raw_output, directory_start,
                 directory_output, raw_limit, directory_limit, match_limit, mode, context_lines,
-                middle, root_path, scan_saturated, warn_literal_pipe, &metrics, true,
+                middle, root_path, scan_saturated, warn_literal_regex, &metrics, true,
                 sc_legacy_json, &request_containment);
             if (candidate && strlen(candidate) <= byte_budget) {
                 free(best_payload);
@@ -18923,7 +18996,7 @@ static char *handle_search_code(cbm_mcp_server_t *srv, const char *args) {
                 sr, sr_count, raw, raw_count, raw_content_truncated, gm_count, result_start,
                 result_limit, output_count, raw_start, raw_output, directory_start,
                 directory_output, raw_limit, directory_limit, match_limit, mode, context_lines,
-                source_max_lines, root_path, scan_saturated, warn_literal_pipe, &metrics, true,
+                source_max_lines, root_path, scan_saturated, warn_literal_regex, &metrics, true,
                 sc_legacy_json, &request_containment);
         }
     }
@@ -18939,7 +19012,7 @@ static char *handle_search_code(cbm_mcp_server_t *srv, const char *args) {
                 sr, sr_count, raw, raw_count, raw_content_truncated, gm_count, result_start,
                 result_limit, candidate_rows, raw_start, raw_output, directory_start,
                 directory_output, raw_limit, directory_limit, match_limit, mode, context_lines,
-                source_max_lines, root_path, scan_saturated, warn_literal_pipe, &metrics, true,
+                source_max_lines, root_path, scan_saturated, warn_literal_regex, &metrics, true,
                 sc_legacy_json, &request_containment);
             if (candidate && strlen(candidate) <= byte_budget) {
                 best_payload = candidate;
