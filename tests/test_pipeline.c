@@ -16779,7 +16779,8 @@ static int count_nodes_named(cbm_store_t *s, const char *project, const char *na
  * ES-imported receiver, a builtin global, a CommonJS require and an AMD
  * dependency bind nothing. POSITIVE controls that keep their edge: an
  * object-literal method (`context.push()`, the vuejs/core codegen shape), a self
- * receiver (`this.get()`) and CommonJS / AMD `exports.get()`. The parallel twin
+ * receiver (`this.get()`) and CommonJS `exports.getObject()`. The AMD fixture
+ * deliberately never assigns exports.get, so its call stays unresolved. The parallel twin
  * pads past MIN_FILES_FOR_PARALLEL and pins CBM_WORKERS so pass_parallel.c's
  * resolver is the one exercised. */
 enum { SMR_LANGS = 8, SMR_PAD_FILES = 52 };
@@ -16818,6 +16819,37 @@ static int smr_calls(cbm_store_t *s, const char *project, const char *caller, co
         cbm_store_free_edges(edges, edge_count);
     }
     return hits;
+}
+
+/* A source-scoped edge count independent of target QN. The AMD callback's
+ * nested function is named #local<offset>.get in the native graph, not
+ * smr_amd.get. A test matching the stale target QN alone can pass vacuously
+ * even if a false CALLS edge is emitted to that nested function. */
+static int smr_calls_from_named_source(cbm_store_t *s, const char *project,
+                                       const char *file, const char *source_name) {
+    cbm_node_t *nodes = NULL;
+    int count = 0;
+    if (cbm_store_find_nodes_by_name(s, project, source_name, &nodes, &count) != CBM_STORE_OK)
+        return -1;
+    int total = 0;
+    int matched = 0;
+    for (int i = 0; i < count; ++i) {
+        if (!nodes[i].file_path || strcmp(nodes[i].file_path, file) != 0 ||
+            !nodes[i].label || strcmp(nodes[i].label, "Function") != 0)
+            continue;
+        matched++;
+        cbm_edge_t *edges = NULL;
+        int n = 0;
+        if (cbm_store_find_edges_by_source_type(s, nodes[i].id, "CALLS", &edges, &n) !=
+            CBM_STORE_OK) {
+            total = -1;
+        } else if (total >= 0) {
+            total += n;
+        }
+        cbm_store_free_edges(edges, n);
+    }
+    cbm_store_free_nodes(nodes, count);
+    return matched == 1 ? total : -1;
 }
 
 static int check_same_module_bound_receiver(bool parallel) {
@@ -16938,7 +16970,7 @@ static int check_same_module_bound_receiver(bool parallel) {
         cjs_exports = smr_calls(s, project, "smr_cjs.exportsCall", "smr_cjs.getObject");
         amd_callers = fixture_node_count(s, project, "src/smr_amd.js", "amdCall", "Function");
         amd = smr_calls(s, project, "smr_amd.amdCall", "smr_amd.get");
-        amd_exports = smr_calls(s, project, "smr_amd.amdExports", "smr_amd.get");
+        amd_exports = smr_calls_from_named_source(s, project, "src/smr_amd.js", "amdExports");
         cbm_store_close(s);
     }
 
@@ -16976,7 +17008,10 @@ static int check_same_module_bound_receiver(bool parallel) {
     ASSERT_EQ(cjs_exports, 1); /* exports.getObject(): this module, kept */
     ASSERT_EQ(amd_callers, 1);
     ASSERT_EQ(amd, 0);         /* api.get(): AMD dependency receiver, no edge */
-    ASSERT_EQ(amd_exports, 1); /* exports.get(): the AMD `exports` pseudo-dependency, kept */
+    /* The callback's exports pseudo-dependency does NOT bind get here:
+     * this fixture never writes exports.get = get. V30 native index produces
+     * no CALLS edges for it; do not require a fabricated bare-name match. */
+    ASSERT_EQ(amd_exports, 0);
     PASS();
 }
 
