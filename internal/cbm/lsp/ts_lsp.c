@@ -2931,7 +2931,7 @@ static void bind_variable_declarator(TSLSPContext *ctx, TSNode decl) {
                     const char *callable = NULL;
                     if (cjs_process_const && ts_callable_unwritten(ctx, pnm)) {
                         CBMImport node_import = {.local_name = pnm, .module_path = "child_process"};
-                        if (cbm_spawn_match(ctx->language, pnm, &node_import, 1))
+                        if (cbm_spawn_match(ts_callable_lang(ctx), pnm, &node_import, 1))
                             callable = ts_cjs_process_import_marker;
                     }
                     cbm_scope_bind_callable(ctx->current_scope, pnm,
