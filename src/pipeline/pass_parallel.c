@@ -542,13 +542,13 @@ static void build_def_props(char *buf, size_t bufsize, const CBMDefinition *def)
                      def->linear_scan_in_loop, def->alloc_in_loop,
                      def->recursion_in_loop ? "true" : "false",
                      def->unguarded_recursion ? "true" : "false", def->lines,
-                     def->is_exported ? "true" : "false", def->is_test ? "true" : "false",
+                     def->is_exported ? "true" : "false",  def->is_test ? "true" : "false",
                      def->is_entry_point ? "true" : "false", test_role);
     } else {
         n = snprintf(buf, bufsize,
                      "{\"complexity\":%d,\"lines\":%d,\"is_exported\":%s,\"is_test\":%s,"
                      "\"is_entry_point\":%s%s",
-                     def->complexity, def->lines, def->is_exported ? "true" : "false",
+                     def->complexity, def->lines, def->is_exported ? "true" : "false", 
                      def->is_test ? "true" : "false", def->is_entry_point ? "true" : "false",
                      test_role);
     }
@@ -557,6 +557,8 @@ static void build_def_props(char *buf, size_t bufsize, const CBMDefinition *def)
         return;
     }
     size_t pos = (size_t)n;
+    if (def->es_star_exported)
+        append_json_raw(buf, bufsize, &pos, "es_star_exported", "true");
     if (def->qn_sig_off && bufsize - pos > PP_SWIFT_PROPS_MARGIN) {
         pos += (size_t)snprintf(buf + pos, bufsize - pos,
                                 ",\"param_default_mask\":\"%016llx\",\"selector_param_count\":%u",
@@ -1915,10 +1917,11 @@ static void pp_add_file_doc(const cbm_gbuf_node_t *file_node, const char *doc) {
     cbm_free(CBM_MEM_CLASS_GBUF_STRING, neu);
 }
 
-/* Create IMPORTS edges for one file's imports (parallel path). */
+/* Create IMPORTS edges for one file's imports (parallel path), recording each
+ * JS/TS named import's barrel request in `barrels` (nullable). */
 static int create_imports_edges(cbm_pipeline_ctx_t *ctx, const CBMFileResult *result,
                                 const char *rel, CBMLanguage language, CBMHashTable *namespace_map,
-                                const cbm_scala_index_t *scala_index) {
+                                const cbm_scala_index_t *scala_index, CBMTsBarrels *barrels) {
     int count = 0;
     char *file_qn = cbm_pipeline_fqn_compute(ctx->project_name, rel, "__file__");
     const cbm_gbuf_node_t *source_node = cbm_gbuf_find_by_qn(ctx->gbuf, file_qn);
@@ -1941,8 +1944,24 @@ static int create_imports_edges(cbm_pipeline_ctx_t *ctx, const CBMFileResult *re
                 char esc_ln[CBM_SZ_128];
                 cbm_json_escape(esc_ln, sizeof(esc_ln), imp->local_name ? imp->local_name : "");
                 char imp_props[CBM_SZ_256];
-                snprintf(imp_props, sizeof(imp_props), "{\"local_name\":\"%s\"}", esc_ln);
+                if (imp->reexport == CBM_REEXPORT_NAMED && imp->member) {
+                    char esc_member[CBM_SZ_128];
+                    cbm_json_escape(esc_member, sizeof(esc_member), imp->member);
+                    snprintf(imp_props, sizeof(imp_props),
+                             "{\"local_name\":\"%s\",\"reexport\":\"named\","
+                             "\"imported\":\"%s\"}",
+                             esc_ln, esc_member);
+                } else if (imp->reexport == CBM_REEXPORT_STAR) {
+                    snprintf(imp_props, sizeof(imp_props),
+                             "{\"local_name\":\"%s\",\"reexport\":\"star\"}", esc_ln);
+                } else if (imp->reexport == CBM_REEXPORT_DEPENDENCY) {
+                    snprintf(imp_props, sizeof(imp_props),
+                             "{\"local_name\":\"%s\",\"reexport\":\"dependency\"}", esc_ln);
+                } else {
+                    snprintf(imp_props, sizeof(imp_props), "{\"local_name\":\"%s\"}", esc_ln);
+                }
                 cbm_gbuf_insert_edge(ctx->gbuf, source_node->id, target->id, "IMPORTS", imp_props);
+                cbm_pxc_ts_barrels_request(barrels, rel, imp, target);
                 count++;
             }
         }
@@ -2024,10 +2043,13 @@ int cbm_build_registry_from_cache(cbm_pipeline_ctx_t *ctx, const cbm_file_info_t
                                        &scala_index);
         cbm_free(CBM_MEM_CLASS_OTHER, namespaces);
     }
+    /* JS/TS barrel requests, answered once every IMPORTS edge exists. */
+    CBMTsBarrels *barrels = cbm_pxc_ts_barrels_new();
 
     for (int i = 0; i < file_count; i++) {
         if (cbm_pipeline_check_cancel(ctx)) {
             cbm_pipeline_import_maps_free(namespace_map, scala_index);
+            cbm_pxc_ts_barrels_free(barrels);
             return CBM_NOT_FOUND;
         }
 
@@ -2039,6 +2061,7 @@ int cbm_build_registry_from_cache(cbm_pipeline_ctx_t *ctx, const cbm_file_info_t
             if (!cbm_pipeline_test_extraction_ok(ctx, files[i].language, result)) {
                 cbm_pipeline_result_release(result, loaded);
                 cbm_pipeline_import_maps_free(namespace_map, scala_index);
+                cbm_pxc_ts_barrels_free(barrels);
                 return CBM_PIPELINE_ABORT_PRESERVE_DB;
             }
         }
@@ -2049,6 +2072,7 @@ int cbm_build_registry_from_cache(cbm_pipeline_ctx_t *ctx, const cbm_file_info_t
         if (!cbm_pipeline_test_result_ok(ctx, result)) {
             cbm_pipeline_result_release(result, loaded);
             cbm_pipeline_import_maps_free(namespace_map, scala_index);
+            cbm_pxc_ts_barrels_free(barrels);
             return CBM_PIPELINE_ABORT_PRESERVE_DB;
         }
 
@@ -2073,7 +2097,7 @@ int cbm_build_registry_from_cache(cbm_pipeline_ctx_t *ctx, const cbm_file_info_t
         }
 
         imports_edges +=
-            create_imports_edges(ctx, result, rel, files[i].language, namespace_map, scala_index);
+            create_imports_edges(ctx, result, rel, files[i].language, namespace_map, scala_index, barrels);
         create_channel_edges(ctx, result, rel);
         cbm_pipeline_diagram_arrows(ctx, result);
         cbm_pipeline_create_env_configures_for_file(ctx, result, rel);
@@ -2089,6 +2113,10 @@ int cbm_build_registry_from_cache(cbm_pipeline_ctx_t *ctx, const cbm_file_info_t
     cbm_pipeline_import_maps_free(NULL, scala_index);
     cbm_pipeline_namespace_map_free(cbm_pipeline_get_nsmap());
     cbm_pipeline_set_nsmap(namespace_map);
+    /* Every IMPORTS edge exists: answer each barrel request once; the
+     * resolve workers only read the answers. */
+    cbm_pxc_ts_barrels_resolve(barrels, ctx->gbuf, ctx->project_name);
+    cbm_pxc_ts_barrels_publish(barrels);
 
     cbm_registry_build_swift_owners(ctx->registry, ctx->gbuf, ctx->repo_path, ctx->excluded_dirs,
                                     ctx->excluded_count);

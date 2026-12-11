@@ -1457,6 +1457,70 @@ TEST(js_amd_dependency_receiver_flag) {
     PASS();
 }
 
+TEST(es_reexport_names_and_star_survive_compaction) {
+    CBMFileResult *r = do_extract("export { internal as publicName, plain } from './child.js';\n"
+                                  "export * from './nested.js';\n",
+                                  CBM_LANG_TYPESCRIPT, "barrel.ts");
+    ASSERT_NOT_NULL(r);
+    ASSERT_FALSE(r->has_error);
+    cbm_result_compact(r);
+    const CBMImport *renamed = imp_by_local(r, "publicName");
+    const CBMImport *plain = imp_by_local(r, "plain");
+    const CBMImport *star = imp_by_local(r, "*");
+    ASSERT_NOT_NULL(renamed);
+    ASSERT_NOT_NULL(plain);
+    ASSERT_NOT_NULL(star);
+    ASSERT_STR_EQ(renamed->module_path, "./child.js");
+    ASSERT_STR_EQ(renamed->member, "internal");
+    ASSERT_EQ(renamed->reexport, CBM_REEXPORT_NAMED);
+    ASSERT_STR_EQ(plain->member, "plain");
+    ASSERT_EQ(plain->reexport, CBM_REEXPORT_NAMED);
+    ASSERT_STR_EQ(star->module_path, "./nested.js");
+    ASSERT_EQ(star->reexport, CBM_REEXPORT_STAR);
+    cbm_free_result(r);
+    PASS();
+}
+
+TEST(es_reexport_type_only_and_namespace_are_not_runtime_bindings) {
+    CBMFileResult *r = do_extract(
+        "export type { A as OnlyType } from './a';\n"
+        "export { type B as BType, live } from './b';\n"
+        "export * as ns from './c';\n"
+        "import type { A as InputType } from './a';\n"
+        "import { type B as OtherType, run } from './b';\n",
+        CBM_LANG_TYPESCRIPT, "barrel.ts");
+    ASSERT_NOT_NULL(r);
+    const CBMImport *only_type = imp_by_local(r, "OnlyType");
+    const CBMImport *btype = imp_by_local(r, "BType");
+    const CBMImport *live = imp_by_local(r, "live");
+    const CBMImport *input = imp_by_local(r, "InputType");
+    const CBMImport *other = imp_by_local(r, "OtherType");
+    const CBMImport *run = imp_by_local(r, "run");
+    ASSERT_NOT_NULL(only_type);
+    ASSERT_NOT_NULL(btype);
+    ASSERT_NOT_NULL(live);
+    ASSERT_NOT_NULL(input);
+    ASSERT_NOT_NULL(other);
+    ASSERT_NOT_NULL(run);
+    ASSERT_EQ(only_type->reexport, CBM_REEXPORT_DEPENDENCY);
+    ASSERT_EQ(btype->reexport, CBM_REEXPORT_DEPENDENCY);
+    ASSERT_EQ(live->reexport, CBM_REEXPORT_NAMED);
+    ASSERT_FALSE(cbm_import_binds_runtime_name(input));
+    ASSERT_FALSE(cbm_import_binds_runtime_name(other));
+    ASSERT_TRUE(cbm_import_binds_runtime_name(run));
+    bool dependency = false;
+    for (int i = 0; i < r->imports.count; i++) {
+        const CBMImport *imp = &r->imports.items[i];
+        if (strcmp(imp->module_path, "./c") == 0) {
+            dependency = imp->reexport == CBM_REEXPORT_DEPENDENCY &&
+                         !cbm_import_binds_runtime_name(imp);
+        }
+    }
+    ASSERT_TRUE(dependency);
+    cbm_free_result(r);
+    PASS();
+}
+
 /* ═══════════════════════════════════════════════════════════════════════════
  * SUITE declaration — do NOT register in test_main.c; the main workstream will
  * ═══════════════════════════════════════════════════════════════════════════ */
@@ -1505,4 +1569,6 @@ SUITE(extraction_imports) {
     /* #1128 binding facts for the same-module bound-receiver guard */
     RUN_TEST(js_import_local_name_synthesized);
     RUN_TEST(js_amd_dependency_receiver_flag);
+    RUN_TEST(es_reexport_names_and_star_survive_compaction);
+    RUN_TEST(es_reexport_type_only_and_namespace_are_not_runtime_bindings);
 }

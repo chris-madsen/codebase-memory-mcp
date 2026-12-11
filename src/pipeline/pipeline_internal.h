@@ -1923,7 +1923,8 @@ int cbm_pipeline_build_fresh_semantic_manifest(cbm_pipeline_t *p, const char *pr
 /* v29: route/tRPC migration (#17); v30: shared keyword route resolution. */
 /* v31: resolve nested JS/TS doc-links using canonical callable occurrences. */
 /* v32: reconstruct proven CommonJS process SPAWNS edges from lexical imports. */
-enum { CBM_SEMANTIC_INDEX_VERSION = 32 };
+/* v33: resolve native TS barrel re-exports and reject unresolved workspace imports. */
+enum { CBM_SEMANTIC_INDEX_VERSION = 33 };
 
 typedef struct {
     cbm_gbuf_t *gbuf;

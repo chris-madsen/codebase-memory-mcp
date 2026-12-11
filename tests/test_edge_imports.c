@@ -812,6 +812,60 @@ TEST(ei_typescript_alias_import_non_js_file_targets_its_module) {
     PASS();
 }
 
+/* An alias import that spells out `/index` goes through
+ * cbm_pipeline_fqn_folder, which keeps the `index` segment. It must still
+ * reach lib/index.ts, not the lib Folder or a same-named node elsewhere. */
+TEST(ei_typescript_alias_import_spelling_index_targets_index_module) {
+    static const char *index_path = "src/lib/index.ts";
+    static const EILangFile f[] = {
+        {"tsconfig.json",
+         "{\"compilerOptions\":{\"baseUrl\":\"./\",\"paths\":{\"@app/*\":[\"src/*\"]}}}\n"},
+        {"src/lib/index.ts", "export function libFn(): number {\n"
+                             "  return 1;\n"
+                             "}\n"},
+        {"src/other/index.ts", "export function libFn(): number {\n"
+                               "  return 2;\n"
+                               "}\n"},
+        {"src/app.ts", "import { libFn } from \"@app/lib/index\";\n"
+                       "export function run(): number {\n"
+                       "  return libFn();\n"
+                       "}\n"},
+    };
+
+    EILangProj lp;
+    cbm_store_t *store = ei_index_files(&lp, f, (int)(sizeof(f) / sizeof(f[0])));
+    ASSERT_NOT_NULL(store);
+
+    int64_t app_id = ei_node_id_for_file_label(store, lp.project, "src/app.ts", "File");
+    ASSERT_GT(app_id, 0);
+
+    cbm_edge_t *edges = NULL;
+    int edge_count = 0;
+    ASSERT_EQ(cbm_store_find_edges_by_source_type(store, app_id, "IMPORTS", &edges, &edge_count),
+              CBM_STORE_OK);
+
+    bool saw_import = false;
+    bool target_ok = false;
+    for (int i = 0; i < edge_count; i++) {
+        const char *props = edges[i].properties_json ? edges[i].properties_json : "";
+        if (!strstr(props, "\"local_name\":\"libFn\"")) {
+            continue;
+        }
+        cbm_node_t *target = (cbm_node_t *)calloc(1, sizeof(cbm_node_t));
+        ASSERT_NOT_NULL(target);
+        ASSERT_EQ(cbm_store_find_node_by_id(store, edges[i].target_id, target), CBM_STORE_OK);
+        saw_import = true;
+        target_ok = target->file_path && strcmp(target->file_path, index_path) == 0;
+        cbm_store_free_nodes(target, 1);
+    }
+    cbm_store_free_edges(edges, edge_count);
+    ei_cleanup(&lp, store);
+
+    ASSERT_TRUE(saw_import);
+    ASSERT_TRUE(target_ok);
+    PASS();
+}
+
 /* TypeScript: default import `import helper from './util'`. */
 TEST(ei_typescript_default_import) {
     static const EILangFile f[] = {
@@ -1056,6 +1110,67 @@ static int ei_es_unbound_import_case(int pad) {
     }
     ei_cleanup(&lp, store);
     return ok;
+}
+
+/* #2869: missing build outputs of a known workspace package cannot bind
+ * either its root or subpath to an unrelated test-local callable. */
+static int ei_es_workspace_missing_output_case(int pad) {
+    enum { MAX_FILES = 80 };
+    EILangFile f[MAX_FILES];
+    char names[MAX_FILES][64];
+    int n = 0;
+    f[n++] = (EILangFile){"package.json", "{\"name\":\"root\",\"private\":true}\n"};
+    f[n++] = (EILangFile){"pkgs/config/package.json",
+                          "{\"name\":\"@acme/config\",\"main\":\"src/index.ts\","
+                          "\"exports\":{\".\":{\"types\":\"./src/index.ts\","
+                          "\"import\":\"./dist/index.js\"},\"./xdg-paths\":{"
+                          "\"types\":\"./src/xdg-paths.ts\",\"import\":\"./dist/xdg-paths.js\"}}}\n"};
+    f[n++] = (EILangFile){"pkgs/config/src/xdg-paths.ts",
+                          "export function getStatePath() { return '/state'; }\n"};
+    f[n++] = (EILangFile){"pkgs/config/src/index.ts",
+                          "export { getStatePath } from './xdg-paths';\n"};
+    f[n++] = (EILangFile){"pkgs/app/package.json",
+                          "{\"name\":\"@acme/app\",\"dependencies\":{"
+                          "\"@acme/config\":\"workspace:*\"}}\n"};
+    f[n++] = (EILangFile){"pkgs/app/src/use-root.ts",
+                          "import { getStatePath } from '@acme/config';\n"
+                          "export function viaRoot() { return getStatePath(); }\n"};
+    f[n++] = (EILangFile){"pkgs/app/src/use-subpath.ts",
+                          "import { getStatePath } from '@acme/config/xdg-paths';\n"
+                          "export function viaSubpath() { return getStatePath(); }\n"};
+    f[n++] = (EILangFile){"pkgs/other/src/decoy.test.ts",
+                          "import { it } from 'vitest';\n"
+                          "it('x', () => { const config = (flow: string) => flow.length;"
+                          " config('a'); });\n"};
+    for (int i = 0; i < pad && n < MAX_FILES; i++) {
+        snprintf(names[n], sizeof(names[n]), "pad/mod_%02d.ts", i);
+        f[n] = (EILangFile){names[n], "export const filler = 0;\n"};
+        n++;
+    }
+    EILangProj lp;
+    cbm_store_t *store = ei_index_files(&lp, f, n);
+    int ok = store != NULL;
+    const char *from[] = {"pkgs/app/src/use-root.ts", "pkgs/app/src/use-subpath.ts"};
+    const char *decoy = "pkgs/other/src/decoy.test.ts";
+    for (size_t i = 0; store && i < sizeof(from) / sizeof(from[0]); i++) {
+        int imports = ei_file_to_file_edges(store, lp.project, from[i], decoy, "IMPORTS");
+        int calls = ei_file_to_file_edges(store, lp.project, from[i], decoy, "CALLS");
+        if (imports != 0 || calls != 0) {
+            fprintf(stderr, "  [workspace miss pad=%d] %s: IMPORTS=%d CALLS=%d\n",
+                    pad, from[i], imports, calls);
+            ok = 0;
+        }
+    }
+    ei_cleanup(&lp, store);
+    return ok;
+}
+
+TEST(ei_es_workspace_missing_output_never_binds_decoy) {
+    int sequential_ok = ei_es_workspace_missing_output_case(0);
+    int parallel_ok = ei_es_workspace_missing_output_case(60);
+    ASSERT_TRUE(sequential_ok);
+    ASSERT_TRUE(parallel_ok);
+    PASS();
 }
 
 TEST(ei_es_import_of_missing_file_or_external_package_binds_nothing) {
@@ -3451,6 +3566,7 @@ SUITE(edge_imports) {
 #ifndef _WIN32
     RUN_TEST(ei_typescript_alias_import_keeps_question_mark_folder);
 #endif
+    RUN_TEST(ei_typescript_alias_import_spelling_index_targets_index_module);
     RUN_TEST(ei_typescript_default_import);
     RUN_TEST(ei_typescript_namespace_import);
     RUN_TEST(ei_typescript_aliased_import);
@@ -3459,6 +3575,7 @@ SUITE(edge_imports) {
     RUN_TEST(ei_typescript_re_export);
     RUN_TEST(ei_typescript_type_import);
     RUN_TEST(ei_es_import_of_missing_file_or_external_package_binds_nothing);
+    RUN_TEST(ei_es_workspace_missing_output_never_binds_decoy);
 
     /* ── GREEN GUARDS — Go (must stay passing) ── */
     RUN_TEST(ei_go_same_module_import);
