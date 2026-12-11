@@ -2646,6 +2646,15 @@ static const cbm_gbuf_node_t *pxc_defined_symbol(const cbm_gbuf_t *gbuf, const c
     return NULL;
 }
 
+/* A JavaScript/TypeScript definition's historic is_exported property is a
+ * name heuristic (true for almost every JS/TS symbol), not proof of ECMAScript
+ * module visibility. Only a native parser-confirmed named ESM export may be
+ * traversed through a barrel's export-star surface. Missing facts fail closed. */
+static bool pxc_es_star_visible(const cbm_gbuf_node_t *node) {
+    return node && node->properties_json &&
+           strstr(node->properties_json, "\"es_star_exported\":true") != NULL;
+}
+
 static bool pxc_edge_string_prop(const char *json, const char *key, char *out, size_t out_sz) {
     if (!json || !key || !out || out_sz == 0) {
         return false;
@@ -2825,7 +2834,7 @@ static void pxc_rx_index_defs(pxc_rx_ctx_t *c, int64_t barrel_id, const cbm_gbuf
     for (int i = 0; i < count; i++) {
         pxc_barrel_step();
         const cbm_gbuf_node_t *d = cbm_gbuf_find_by_id(c->gbuf, edges[i]->target_id);
-        if (!d || !d->name ||
+        if (!d || !d->name || !pxc_es_star_visible(d) ||
             pxc_defined_symbol(c->gbuf, c->project, star->file_path, d->name) != d) {
             continue;
         }
@@ -2936,7 +2945,7 @@ static void pxc_rx_enqueue(pxc_rx_ctx_t *c, const cbm_gbuf_node_t *target, const
         return;
     }
     if (!pxc_label_is_container(target->label)) {
-        if (target->qualified_name) {
+        if (target->qualified_name && pxc_es_star_visible(target)) {
             pxc_rx_found(c, target->id);
         }
         return;
@@ -2964,7 +2973,7 @@ static int64_t pxc_rx_walk(pxc_rx_ctx_t *c, const cbm_gbuf_node_t *target, const
         }
         const cbm_gbuf_node_t *def =
             pxc_defined_symbol(c->gbuf, c->project, file->file_path, item.name);
-        if (def) {
+        if (pxc_es_star_visible(def)) {
             pxc_rx_found(c, def->id);
             continue;
         }
