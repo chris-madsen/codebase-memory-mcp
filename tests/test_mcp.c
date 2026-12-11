@@ -16947,6 +16947,70 @@ TEST(search_code_lines_includes_classified_hits_and_pages) {
     PASS();
 }
 
+/* The tree view must not send a long matching line twice. Preserve the
+ * raw row, context boundaries, exact newline bytes and the JSON contract. */
+TEST(search_code_lines_context_reuses_match_losslessly) {
+    char tmp[256];
+    cbm_mcp_server_t *srv = setup_snippet_server(tmp, sizeof(tmp));
+    ASSERT_NOT_NULL(srv);
+    char path[512], match[560], source[1024];
+    snprintf(path, sizeof(path), "%s/project/main.go", tmp);
+    memset(match, 'x', sizeof(match));
+    memcpy(match, "// UniqueLongMatch ", strlen("// UniqueLongMatch "));
+    match[sizeof(match) - 1] = '\0';
+    snprintf(source, sizeof(source), "package main\n%s\n// after match", match);
+    FILE *fp = fopen(path, "wb");
+    ASSERT_NOT_NULL(fp);
+    ASSERT_EQ(fwrite(source, 1, strlen(source), fp), strlen(source));
+    ASSERT_EQ(fclose(fp), 0);
+    ASSERT_EQ(record_main_go_hash(cbm_mcp_server_store(srv), tmp, true, true), CBM_STORE_OK);
+
+    char *response = cbm_mcp_handle_tool(srv, "search_code",
+        "{\"project\":\"test-project\",\"pattern\":\"UniqueLongMatch\","
+        "\"mode\":\"lines\",\"context\":2,\"raw_limit\":1}");
+    ASSERT_NOT_NULL(response);
+    char *tree = extract_text_content(response);
+    ASSERT_NOT_NULL(tree);
+    ASSERT_NOT_NULL(strstr(tree, "source_context_rule:"));
+    ASSERT_NOT_NULL(strstr(tree, "source_context: 1  (cols: row_offset start_line end_line content_verified before_match after_match)"));
+    ASSERT_NOT_NULL(strstr(tree, "0 1 3 true \"package main\\n\" \"\\n// after match\""));
+    ASSERT_NOT_NULL(strstr(tree, "rows: 1  (cols: file line content)"));
+    const char *hit = strstr(tree, match);
+    ASSERT_NOT_NULL(hit);
+    ASSERT_NULL(strstr(hit + strlen(match), match));
+    ASSERT_NULL(strstr(tree, "source_context_partial"));
+    free(tree); free(response);
+
+    response = cbm_mcp_handle_tool(srv, "search_code",
+        "{\"project\":\"test-project\",\"pattern\":\"UniqueLongMatch\","
+        "\"mode\":\"lines\",\"context\":2,\"raw_limit\":1,\"format\":\"json\"}");
+    char *inner = extract_text_content(response);
+    ASSERT_NOT_NULL(inner);
+    yyjson_doc *doc = yyjson_read(inner, strlen(inner), 0);
+    ASSERT_NOT_NULL(doc);
+    yyjson_val *root = yyjson_doc_get_root(doc);
+    yyjson_val *context = yyjson_arr_get(yyjson_obj_get(root, "source_context"), 0);
+    ASSERT_NOT_NULL(context);
+    ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(context, "source")), source);
+    ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(yyjson_arr_get(yyjson_obj_get(root, "rows"), 0), 2)), match);
+    ASSERT_NULL(yyjson_obj_get(root, "source_context_rule"));
+    yyjson_doc_free(doc); free(inner); free(response);
+
+    ASSERT_EQ(record_main_go_hash(cbm_mcp_server_store(srv), tmp, false, true), CBM_STORE_OK);
+    response = cbm_mcp_handle_tool(srv, "search_code",
+        "{\"project\":\"test-project\",\"pattern\":\"UniqueLongMatch\","
+        "\"mode\":\"lines\",\"context\":2,\"raw_limit\":1}");
+    tree = extract_text_content(response);
+    ASSERT_NOT_NULL(tree);
+    ASSERT_NOT_NULL(strstr(tree, "source_context_partial: true"));
+    ASSERT_NULL(strstr(tree, "source_context_rule"));
+    ASSERT_NOT_NULL(strstr(tree, match));
+    free(tree); free(response);
+    cbm_mcp_server_free(srv);
+    cleanup_snippet_dir(tmp);
+    PASS();
+}
+
 TEST(search_code_literal_pipe_warns_issue282) {
     char tmp[512];
     cbm_mcp_server_t *srv = setup_snippet_server(tmp, sizeof(tmp));
@@ -30289,6 +30353,7 @@ SUITE(mcp) {
     RUN_TEST(search_code_windows_scan_pins_utf8_output);
     RUN_TEST(search_code_invalid_regex_errors_issue283);
     RUN_TEST(search_code_lines_includes_classified_hits_and_pages);
+    RUN_TEST(search_code_lines_context_reuses_match_losslessly);
     RUN_TEST(search_code_literal_pipe_warns_issue282);
     RUN_TEST(search_code_reports_phase_timings_only_in_debug_mode);
     RUN_TEST(search_code_ampersand_accepted_issue272);
