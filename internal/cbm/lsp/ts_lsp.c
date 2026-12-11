@@ -4316,15 +4316,10 @@ void ts_lsp_process_file(TSLSPContext *ctx, TSNode root) {
         } else if (strcmp(kind, "class_declaration") == 0 || strcmp(kind, "internal_module") == 0) {
             process_node(ctx, child);
         } else if (strcmp(kind, "expression_statement") == 0) {
-            /* tree-sitter-typescript wraps a namespace declaration in an
-             * expression_statement. Unwrap only that declaration shape;
-             * ordinary top-level expressions are not owned by a function. */
-            uint32_t count = ts_node_named_child_count(child);
-            for (uint32_t j = 0; j < count; j++) {
-                TSNode inner = ts_node_named_child(child, j);
-                if (node_kind_is(inner, "internal_module"))
-                    process_node(ctx, inner);
-            }
+            /* AMD factories and IIFEs can contain named lexical callables.
+             * The existing emitters already require an enclosing function,
+             * so walking the expression does not invent module-level calls. */
+            process_node(ctx, child);
         } else if (strcmp(kind, "export_statement") == 0) {
             // Walk the wrapped declaration.
             uint32_t enc = ts_node_named_child_count(child);
@@ -4352,7 +4347,6 @@ void ts_lsp_process_file(TSLSPContext *ctx, TSNode root) {
                 }
             }
         }
-        // Other top-level expression_statement bodies are not graphed as functions.
     }
 }
 

@@ -799,6 +799,63 @@ TEST(tslsp_callable_scope_occurrences_and_rebinding) {
     PASS();
 }
 
+/* Top-level loader callbacks and IIFEs still contain real lexical
+ * functions. Only the named function bodies own semantic invocations. */
+TEST(tslsp_top_level_factory_lexical_calls) {
+    const char *source =
+        "function decoy() { return 1; }\n"
+        "define(['api'], function(api) {\n"
+        "  function target() { return 2; }\n"
+        "  function caller() { return target(); }\n"
+        "  function shadow(target) { return target(); }\n"
+        "  function foreign() { return api.target(); }\n"
+        "  return { caller, shadow, foreign };\n"
+        "});\n"
+        "(function() {\n"
+        "  function target() { return 3; }\n"
+        "  function second() { return target(); }\n"
+        "  return second();\n"
+        "})();\n"
+        "decoy();\n";
+    for (int js = 0; js < 2; js++) {
+        CBMFileResult *r = js ? extract_js(source) : extract_ts(source);
+        ASSERT_NOT_NULL(r);
+        ASSERT_FALSE(r->has_error);
+        const char *targets[2] = {NULL, NULL};
+        const char *caller = NULL, *second = NULL;
+        int n = 0;
+        for (int i = 0; i < r->defs.count; i++) {
+            const CBMDefinition *d = &r->defs.items[i];
+            if (!d->name || !d->qualified_name)
+                continue;
+            if (!strcmp(d->name, "target")) {
+                ASSERT_LT(n, 2);
+                targets[n++] = d->qualified_name;
+            } else if (!strcmp(d->name, "caller")) {
+                caller = d->qualified_name;
+            } else if (!strcmp(d->name, "second")) {
+                second = d->qualified_name;
+            }
+        }
+        ASSERT_EQ(n, 2);
+        ASSERT_NOT_NULL(caller);
+        ASSERT_NOT_NULL(second);
+        ASSERT_TRUE(strcmp(targets[0], targets[1]) != 0);
+        ASSERT_TRUE(ts_has_exact_invocation(r, caller, targets[0]));
+        ASSERT_TRUE(ts_has_exact_invocation(r, second, targets[1]));
+        ASSERT_FALSE(ts_has_exact_invocation(r, caller, targets[1]));
+        ASSERT_FALSE(ts_has_exact_invocation(r, second, targets[0]));
+        ASSERT_EQ(find_resolved(r, ".shadow", ".target"), -1);
+        ASSERT_EQ(find_resolved(r, ".foreign", ".target"), -1);
+        for (int i = 0; i < r->resolved_calls.count; i++) {
+            const CBMResolvedCall *rc = &r->resolved_calls.items[i];
+            ASSERT_TRUE(rc->caller_qn && strstr(rc->caller_qn, "#local"));
+        }
+        cbm_free_result(r);
+    }
+    PASS();
+}
+
 /* ── Category 26: crash safety ─────────────────────────────────────────────── */
 
 TEST(tslsp_nocrash_unclosed_string) {
@@ -5444,6 +5501,7 @@ SUITE(ts_lsp) {
     RUN_TEST(tslsp_diag_unknown_call_emits_unresolved);
     RUN_TEST(tslsp_local_callable_alias_and_unknown_callback);
     RUN_TEST(tslsp_callable_scope_occurrences_and_rebinding);
+    RUN_TEST(tslsp_top_level_factory_lexical_calls);
 
     /* Category 26: crash safety */
     RUN_TEST(tslsp_nocrash_unclosed_string);

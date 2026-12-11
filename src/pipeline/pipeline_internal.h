@@ -1932,7 +1932,8 @@ int cbm_pipeline_build_fresh_semantic_manifest(cbm_pipeline_t *p, const char *pr
 /* v31: resolve nested JS/TS doc-links using canonical callable occurrences. */
 /* v32: reconstruct proven CommonJS process SPAWNS edges from lexical imports. */
 /* v33: resolve native TS barrel re-exports and reject unresolved workspace imports. */
-enum { CBM_SEMANTIC_INDEX_VERSION = 33 };
+/* v34: preserve lexical call evidence inside top-level factory callbacks. */
+enum { CBM_SEMANTIC_INDEX_VERSION = 34 };
 
 typedef struct {
     cbm_gbuf_t *gbuf;
