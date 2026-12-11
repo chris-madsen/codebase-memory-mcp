@@ -627,7 +627,7 @@ static const tool_def_t TOOLS[] = {
      "\"required\":[\"query\",\"project\"]}"},
 
     {"trace_path",
-     "Trace calls, data flow, services; short name or QN. Defaults exclude tests/evidence.",
+     "Trace calls/data flow/services. Start with known short name or QN, no search_graph needed. Ambiguity returns candidates.",
      "{\"type\":\"object\",\"properties\":{\"function_name\":{\"type\":\"string\"},\"project\":{"
      "\"type\":\"string\"},\"direction\":{\"type\":\"string\",\"enum\":[\"inbound\",\"outbound\","
      "\"both\"],\"default\":\"both\"},\"depth\":{\"type\":\"integer\",\"default\":3,"
@@ -740,13 +740,13 @@ static const tool_def_t TOOLS[] = {
      "\"required\":[\"project\"]}"},
 
     {"search_code",
-     "Graph-ranked text search: compact symbols, source or paths.",
+     "Text search: mode=lines for exact matching source lines; compact for graph-ranked symbols.",
      "{\"type\":\"object\",\"properties\":{\"pattern\":{\"type\":\"string\"},\"project\":{\"type\":"
      "\"string\"},\"file_pattern\":{\"type\":\"string\",\"description\":\"Filename glob; "
      "with /: relative path (** any dirs).\"},"
      "\"path_filter\":{\"type\":\"string\",\"description\":\"Regex on repo-relative path.\"},"
      "\"mode\":{\"type\":\"string\","
-     "\"enum\":[\"compact\",\"full\",\"files\"],\"default\":\"compact\"},"
+     "\"enum\":[\"compact\",\"full\",\"files\",\"lines\"],\"default\":\"compact\",\"description\":\"lines: matching lines, raw_limit/raw_offset, no symbol expansion; full: bounded bodies.\"},"
      "\"context\":{\"type\":\"integer\",\"default\":0,\"minimum\":0,\"maximum\":200},"
      "\"regex\":{\"type\":\"boolean\",\"default\":false,\"description\":\"Literal unless regex=true; use ( directly in literal mode.\"},"
      "\"debug\":{\"type\":\"boolean\",\"default\":false,"
@@ -18032,7 +18032,8 @@ static bool write_scoped_filelist(cbm_mcp_server_t *srv, const char *project, co
     return ok;
 }
 
-/* Parse search mode string (0=compact, 1=full, 2=files). */
+enum { SEARCH_MODE_LINES = 3 };
+/* Parse search mode string (0=compact, 1=full, 2=files, 3=lines). */
 static int parse_search_mode(const char *mode_str) {
     if (!mode_str) {
         return 0;
@@ -18042,6 +18043,9 @@ static int parse_search_mode(const char *mode_str) {
     }
     if (strcmp(mode_str, "files") == 0) {
         return MCP_RETURN_2;
+    }
+    if (strcmp(mode_str, "lines") == 0) {
+        return SEARCH_MODE_LINES;
     }
     return 0;
 }
@@ -18687,6 +18691,71 @@ static char *search_code_scan_error(search_scratch_t *scratch, const char *outpu
     return cbm_mcp_text_result(message, true);
 }
 
+/* The lines view preserves the raw preview continuation contract. Ordinary
+ * complete lines need only file/line/content; clipped lines carry byte bounds
+ * in a separate table so the common case stays compact. */
+static char *search_lines_payload(const grep_match_t *raw, int total, int start, int count,
+                                  bool scoped, bool regex_warning, bool budget_hit,
+                                  bool json_format) {
+    yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
+    if (!doc) return NULL;
+    yyjson_mut_val *root = yyjson_mut_obj(doc);
+    yyjson_mut_doc_set_root(doc, root);
+    yyjson_mut_obj_add_str(doc, root, "scan_scope", scoped ? "indexed_files" : "filesystem_scan");
+    yyjson_mut_obj_add_int(doc, root, "total", total);
+    yyjson_mut_obj_add_int(doc, root, "offset", start);
+    yyjson_mut_obj_add_int(doc, root, "returned", count);
+    bool more = start + count < total;
+    yyjson_mut_obj_add_bool(doc, root, "has_more", more);
+    if (more && count) yyjson_mut_obj_add_int(doc, root, "next_offset", start + count);
+    if (more && !count) yyjson_mut_obj_add_str(doc, root, "hint",
+                                               "Raise raw_limit or max_output_tokens.");
+    if (budget_hit) yyjson_mut_obj_add_str(doc, root, "truncation_reason", "output_budget");
+    if (regex_warning) yyjson_mut_obj_add_str(doc, root, "warning",
+        "regex=false matches | and backslash escapes literally; use regex=true for regex.");
+    yyjson_mut_val *cols = yyjson_mut_arr(doc);
+    yyjson_mut_arr_add_str(doc, cols, "file");
+    yyjson_mut_arr_add_str(doc, cols, "line");
+    yyjson_mut_arr_add_str(doc, cols, "content");
+    yyjson_mut_obj_add_val(doc, root, "cols", cols);
+    yyjson_mut_val *rows = yyjson_mut_arr(doc);
+    yyjson_mut_val *clipped = NULL;
+    for (int i = 0; i < count; i++) {
+        const grep_match_t *r = &raw[i];
+        yyjson_mut_val *row = yyjson_mut_arr(doc);
+        yyjson_mut_arr_add_str(doc, row, r->file);
+        yyjson_mut_arr_add_int(doc, row, r->line);
+        yyjson_mut_arr_add_str(doc, row, r->content);
+        yyjson_mut_arr_append(rows, row);
+        if (r->content_truncated || r->content_start_byte ||
+            r->content_returned_bytes != r->content_total_bytes) {
+            if (!clipped) clipped = yyjson_mut_arr(doc);
+            yyjson_mut_val *v = yyjson_mut_obj(doc);
+            yyjson_mut_obj_add_int(doc, v, "row_offset", start + i);
+            yyjson_mut_obj_add_uint(doc, v, "content_start_byte", r->content_start_byte);
+            yyjson_mut_obj_add_uint(doc, v, "content_returned_bytes", r->content_returned_bytes);
+            yyjson_mut_obj_add_uint(doc, v, "content_total_bytes", r->content_total_bytes);
+            if (r->match_known) {
+                yyjson_mut_obj_add_uint(doc, v, "match_start_byte", r->match_start_byte);
+                yyjson_mut_obj_add_uint(doc, v, "match_end_byte", r->match_end_byte);
+            }
+            yyjson_mut_obj_add_bool(doc, v, "match_fully_returned", raw_match_fully_returned(r));
+            if (raw_content_has_next(r))
+                yyjson_mut_obj_add_uint(doc, v, "content_next_offset",
+                                        r->content_start_byte + r->content_returned_bytes);
+            yyjson_mut_arr_append(clipped, v);
+        }
+    }
+    yyjson_mut_obj_add_val(doc, root, "rows", rows);
+    if (clipped) yyjson_mut_obj_add_val(doc, root, "clipped_lines", clipped);
+    char *json = yy_doc_to_str(doc);
+    yyjson_mut_doc_free(doc);
+    if (!json || json_format) return json;
+    char *tree = cbm_json_to_tree(json);
+    free(json);
+    return tree;
+}
+
 static char *handle_search_code(cbm_mcp_server_t *srv, const char *args) {
     char *pattern = cbm_mcp_get_string_arg(args, "pattern");
     char *project = get_project_arg(args);
@@ -18731,13 +18800,15 @@ static char *handle_search_code(cbm_mcp_server_t *srv, const char *args) {
     if (result_offset < 0) {
         result_offset = 0;
     }
-    int raw_limit = cbm_mcp_get_int_arg(args, "raw_limit", 5);
+    int raw_limit = cbm_mcp_get_int_arg(args, "raw_limit",
+                                        mode == SEARCH_MODE_LINES ? result_limit : 5);
     if (raw_limit < 0) {
         raw_limit = 0;
     } else if (raw_limit > 100) {
         raw_limit = 100;
     }
-    int raw_offset = cbm_mcp_get_int_arg(args, "raw_offset", 0);
+    int raw_offset = cbm_mcp_get_int_arg(args, "raw_offset",
+                                         mode == SEARCH_MODE_LINES ? result_offset : 0);
     if (raw_offset < 0) {
         raw_offset = 0;
     }
@@ -19093,7 +19164,8 @@ static char *handle_search_code(cbm_mcp_server_t *srv, const char *args) {
         }
         scan_ok = scan_and_classify_grep_matches(
             fp, root_path, strlen(root_path), has_path_filter, &path_regex, pattern, use_regex,
-            raw_content_offset_set, (size_t)raw_content_offset_arg, store, project, &sr, &sr_count,
+            raw_content_offset_set, (size_t)raw_content_offset_arg,
+            mode == SEARCH_MODE_LINES ? NULL : store, project, &sr, &sr_count,
             &sr_cap, &raw, raw_offset, raw_limit, &raw_count, &raw_stored_count, &raw_cap,
             &raw_content_truncated, &gm_count);
         (void)fclose(fp);
@@ -19119,6 +19191,34 @@ static char *handle_search_code(cbm_mcp_server_t *srv, const char *args) {
         }
         return cbm_mcp_text_result("search failed before the complete result set was scanned",
                                    true);
+    }
+
+    if (mode == SEARCH_MODE_LINES) {
+        char *format = cbm_mcp_get_string_arg(args, "format");
+        bool json_format = format && strcmp(format, "json") == 0;
+        free(format);
+        int start = raw_offset < raw_count ? raw_offset : raw_count;
+        int count = raw_stored_count;
+        char *payload = search_lines_payload(raw, raw_count, start, count, scoped,
+                                            pat_has_regex_syntax && !use_regex, false, json_format);
+        while (payload && strlen(payload) > byte_budget && count > 0) {
+            free(payload);
+            payload = search_lines_payload(raw, raw_count, start, --count, scoped,
+                                           pat_has_regex_syntax && !use_regex, true, json_format);
+        }
+        bool over = payload && strlen(payload) > byte_budget;
+        char *result = cbm_mcp_text_result(over ? "Raise max_output_tokens to retrieve matching lines."
+                                              : payload ? payload : "out of memory",
+                                          over || !payload);
+        free(payload);
+        free_search_results(sr, sr_count);
+        free_grep_matches(raw, raw_stored_count);
+        free(root_path);
+        free(pattern);
+        free(project);
+        free(file_pattern);
+        if (has_path_filter) cbm_regfree(&path_regex);
+        return result;
     }
 
     /* ── Phase 2+3: degree expansion + global graph ranking ─── */
