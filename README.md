@@ -1027,8 +1027,15 @@ and source text; `scan_scope` distinguishes indexed files from a filesystem scan
 It uses the same bounded scanner and path containment as other search modes.
 Page with `raw_offset` (or `next_offset` from the result); long lines include
 `clipped_lines` and byte continuation metadata. The row limit is at most 100.
-Set `regex=true` for alternation. An indexed-file search is not proof of repository-wide
+Lines mode defaults to regex; set `regex=false` for literal text (other modes remain literal by default). An indexed-file search is not proof of repository-wide
 absence: check coverage and inspect excluded source where material.
+
+In coverage summaries with resolved exact symbols and a current complete catalog, scope
+rows containing only well-formed unresolved sites outside those symbols are counted
+rather than repeated. `scope_recorded_total` counts all original rows, `scope_total`
+counts pageable detail rows. Unknown, malformed, truncated and relevant rows remain.
+Use `diagnostics=none` or `full` for unaggregated scope rows.
+
 
 ## Graph Data Model
 
