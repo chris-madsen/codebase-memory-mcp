@@ -16200,11 +16200,33 @@ static void es_mark_local_named_exports(CBMExtractCtx *ctx) {
         if (strcmp(ts_node_type(stmt), "export_statement") != 0 ||
             !ts_node_is_null(ts_node_child_by_field_name(stmt, TS_FIELD("source"))))
             continue;
+        bool type_only = false;
+        uint32_t children = ts_node_child_count(stmt);
+        for (uint32_t k = 0; k < children; ++k) {
+            TSNode token = ts_node_child(stmt, k);
+            if (!ts_node_is_named(token) && strcmp(ts_node_type(token), "type") == 0) {
+                type_only = true;
+                break;
+            }
+        }
+        if (type_only)
+            continue;
         TSNode clause = cbm_find_child_by_kind(stmt, "export_clause");
         uint32_t specs = ts_node_is_null(clause) ? 0 : ts_node_named_child_count(clause);
         for (uint32_t j = 0; j < specs; ++j) {
             TSNode spec = ts_node_named_child(clause, j);
             if (strcmp(ts_node_type(spec), "export_specifier") != 0)
+                continue;
+            bool member_type_only = false;
+            uint32_t fields = ts_node_child_count(spec);
+            for (uint32_t k = 0; k < fields; ++k) {
+                TSNode token = ts_node_child(spec, k);
+                if (!ts_node_is_named(token) && strcmp(ts_node_type(token), "type") == 0) {
+                    member_type_only = true;
+                    break;
+                }
+            }
+            if (member_type_only)
                 continue;
             TSNode name = ts_node_child_by_field_name(spec, TS_FIELD("name"));
             TSNode alias = ts_node_child_by_field_name(spec, TS_FIELD("alias"));
