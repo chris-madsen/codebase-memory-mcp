@@ -12000,7 +12000,8 @@ render_trace_output:;
                 cbm_tree_scalar_int(&sb, "resolved_end_line", nodes[0].end_line);
             }
             cbm_tree_scalar_str(&sb, "via_rule",
-                                "canonical edge: inbound row -> via_qn; outbound via_qn -> row; not all paths");
+                                "canonical edge: inbound row -> via_qn; outbound via_qn -> row; "
+                                "site_callee is source spelling (possibly an alias), not a different endpoint; not all paths");
         }
         bool flat_trace = render_risk || render_data_flow;
         if (do_outbound) {
@@ -12106,7 +12107,8 @@ render_trace_output:;
                 yyjson_mut_obj_add_int(doc, root, "resolved_end_line", nodes[0].end_line);
             }
             yyjson_mut_obj_add_str(doc, root, "via_rule",
-                                   "canonical edge: inbound row -> via_qn; outbound via_qn -> row; not all paths");
+                                   "canonical edge: inbound row -> via_qn; outbound via_qn -> row; "
+                                "site_callee is source spelling (possibly an alias), not a different endpoint; not all paths");
         }
         if (do_outbound) {
             yyjson_mut_obj_add_int(doc, root, "callees_total", out_total);
@@ -18757,20 +18759,25 @@ static char *search_lines_payload(const grep_match_t *raw, int total, int start,
     if (budget_hit) yyjson_mut_obj_add_str(doc, root, "truncation_reason", "output_budget");
     if (regex_warning) yyjson_mut_obj_add_str(doc, root, "warning",
         "regex=false matches | and backslash escapes literally; use regex=true for regex.");
-    yyjson_mut_val *cols = yyjson_mut_arr(doc);
-    yyjson_mut_arr_add_str(doc, cols, "file");
-    yyjson_mut_arr_add_str(doc, cols, "line");
-    yyjson_mut_arr_add_str(doc, cols, "content");
-    yyjson_mut_obj_add_val(doc, root, "cols", cols);
-    yyjson_mut_val *rows = yyjson_mut_arr(doc);
+    yyjson_mut_val *rows = NULL;
+    if (json_format) {
+        yyjson_mut_val *cols = yyjson_mut_arr(doc);
+        yyjson_mut_arr_add_str(doc, cols, "file");
+        yyjson_mut_arr_add_str(doc, cols, "line");
+        yyjson_mut_arr_add_str(doc, cols, "content");
+        yyjson_mut_obj_add_val(doc, root, "cols", cols);
+        rows = yyjson_mut_arr(doc);
+    }
     yyjson_mut_val *clipped = NULL;
     for (int i = 0; i < count; i++) {
         const grep_match_t *r = &raw[i];
-        yyjson_mut_val *row = yyjson_mut_arr(doc);
-        yyjson_mut_arr_add_str(doc, row, r->file);
-        yyjson_mut_arr_add_int(doc, row, r->line);
-        yyjson_mut_arr_add_str(doc, row, r->content);
-        yyjson_mut_arr_append(rows, row);
+        if (json_format) {
+            yyjson_mut_val *row = yyjson_mut_arr(doc);
+            yyjson_mut_arr_add_str(doc, row, r->file);
+            yyjson_mut_arr_add_int(doc, row, r->line);
+            yyjson_mut_arr_add_str(doc, row, r->content);
+            yyjson_mut_arr_append(rows, row);
+        }
         if (r->content_truncated || r->content_start_byte ||
             r->content_returned_bytes != r->content_total_bytes) {
             if (!clipped) clipped = yyjson_mut_arr(doc);
@@ -18790,14 +18797,46 @@ static char *search_lines_payload(const grep_match_t *raw, int total, int start,
             yyjson_mut_arr_append(clipped, v);
         }
     }
-    yyjson_mut_obj_add_val(doc, root, "rows", rows);
+    if (json_format) yyjson_mut_obj_add_val(doc, root, "rows", rows);
     if (clipped) yyjson_mut_obj_add_val(doc, root, "clipped_lines", clipped);
     char *json = yy_doc_to_str(doc);
     yyjson_mut_doc_free(doc);
     if (!json || json_format) return json;
-    char *tree = cbm_json_to_tree(json);
+    char *metadata = cbm_json_to_tree(json);
     free(json);
-    return tree;
+    if (!metadata) return NULL;
+    cbm_sb_t sb;
+    cbm_sb_init(&sb);
+    cbm_sb_append(&sb, metadata);
+    free(metadata);
+    /* Keep row order, numeric line numbers, source bytes and continuation
+     * offsets intact; use the existing native table renderer, factoring only
+     * file paths. Generic nested arrays cost several lines per source hit. */
+    static const char *const names[] = {"file", "line", "content"};
+    if (count > 0) {
+        const char **cells = calloc((size_t)count * 3U, sizeof(*cells));
+        char (*numbers)[CBM_SZ_32] = calloc((size_t)count, sizeof(*numbers));
+        if (!cells || !numbers) {
+            free(cells);
+            free(numbers);
+            cbm_sb_free(&sb);
+            return NULL;
+        }
+        for (int i = 0; i < count; i++) {
+            snprintf(numbers[i], sizeof(numbers[i]), "%d", raw[i].line);
+            cells[(size_t)i * 3U] = raw[i].file;
+            cells[(size_t)i * 3U + 1U] = numbers[i];
+            cells[(size_t)i * 3U + 2U] = raw[i].content;
+        }
+        static const bool strings[] = {true, false, true};
+        static const bool prefixes[] = {true, false, false};
+        cbm_tree_table_rows_profiled(&sb, "rows", count, names, 3, cells, strings, prefixes);
+        free(cells);
+        free(numbers);
+    } else {
+        cbm_tree_table_header(&sb, "rows", 0, names, 3);
+    }
+    return cbm_sb_finish(&sb);
 }
 
 static char *handle_search_code(cbm_mcp_server_t *srv, const char *args) {
