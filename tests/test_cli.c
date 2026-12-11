@@ -12758,6 +12758,8 @@ TEST(cli_generated_guidance_states_executable_call_forms) {
         "context=0 for exact lines, context=4 for neighbors",
         "Report all recorded edges at requested depth", "cite material unresolved sites at each requested depth",
         "Check every requested field and hop",
+        "Exact body: get_code_snippet(qualified_name=short name or QN,source_mode=full)",
+        "pick returned QN if ambiguous; verify file/range, follow pages",
         "Never re-fetch verified ranges via another tool unless freshness changed",
         "No search_graph for that root unless ambiguous",
         "exact QNs of root and nodes whose next hops are claimed",
@@ -12808,7 +12810,7 @@ TEST(cli_codex_skill_migrates_every_released_legacy_payload) {
     cbm_cli_set_client_selection_for_testing("codex");
 
     size_t released_count = cbm_cli_released_skill_content_count();
-    bool migrated_all = released_count == 29U;
+    bool migrated_all = released_count == 30U;
     for (size_t i = 0U; migrated_all && i < released_count; i++) {
         const char *released = cbm_cli_released_skill_content_at(i);
         ASSERT_NOT_NULL(released);
