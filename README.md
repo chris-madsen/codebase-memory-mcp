@@ -1012,6 +1012,15 @@ Static `CALLS` indexing omits direct self-call edges; traces that include `CALLS
 nodes, so a recursive function can have zero callees. Recursion metadata remains
 visible on continuation pages and when an output budget prevents rows from fitting.
 
+With `include_source=true`, `trace_path` also enables edge evidence and returns
+`verified_callsites` (file, line, source) for canonical CALLS edges on the emitted page.
+Each whole line comes from the same captured bytes checked against the indexed file hash.
+Previews are bounded to 24 lines, 240 bytes per line, eight files of at most 512 KiB,
+and 64 scanned rows; duplicate file/line pairs appear once. Missing or changed hashes,
+unavailable or oversized source, and budget omissions set `callsite_source_partial`.
+These are not all callsites or proof of complete graph coverage. Check index coverage
+and read additional source where needed. The default remains unchanged.
+
 ## Graph Data Model
 
 ### Node Labels
