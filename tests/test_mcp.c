@@ -11081,6 +11081,7 @@ TEST(tool_trace_path_evidence_is_opt_in_and_class_mapped) {
     ASSERT_NOT_NULL(strstr(ev_txt, "target"));
     ASSERT_NOT_NULL(strstr(ev_txt, "lsp"));
     ASSERT_NOT_NULL(strstr(ev_txt, "0.95"));
+    ASSERT_NOT_NULL(strstr(ev_txt, "site_callee is source spelling (possibly an alias), not a different endpoint"));
     /* The internal resolver name must NOT reach the client. */
     ASSERT_NULL(strstr(ev_txt, "lsp_trait_dispatch"));
     free(ev_txt);
@@ -11101,6 +11102,9 @@ TEST(tool_trace_path_evidence_is_opt_in_and_class_mapped) {
     yyjson_doc *ev_doc = yyjson_read(ev_json_txt, strlen(ev_json_txt), 0);
     ASSERT_NOT_NULL(ev_doc);
     yyjson_val *ev_root = yyjson_doc_get_root(ev_doc);
+    const char *via_rule = yyjson_get_str(yyjson_obj_get(ev_root, "via_rule"));
+    ASSERT_NOT_NULL(via_rule);
+    ASSERT_NOT_NULL(strstr(via_rule, "site_callee is source spelling (possibly an alias), not a different endpoint"));
     yyjson_val *ev_callees = yyjson_obj_get(ev_root, "callees");
     yyjson_val *ev_cols = ev_callees ? yyjson_obj_get(ev_callees, "cols") : NULL;
     ASSERT_NOT_NULL(ev_cols);
@@ -14639,6 +14643,18 @@ TEST(search_code_long_raw_line_is_one_truthfully_truncated_match) {
     yyjson_doc_free(doc);
     free(inner);
     free(response);
+    response = cbm_mcp_handle_tool(srv, "search_code",
+        "{\"pattern\":\"LONG_RAW_NEEDLE\",\"project\":\"search-long-raw-line\","
+        "\"mode\":\"lines\",\"raw_limit\":5,\"max_output_tokens\":10000}");
+    inner = extract_text_content(response);
+    ASSERT_NOT_NULL(inner);
+    ASSERT_NOT_NULL(strstr(inner, "rows: 1  (cols: file line content)"));
+    ASSERT_NOT_NULL(strstr(inner, "long.txt 1 "));
+    ASSERT_NOT_NULL(strstr(inner, "LONG_RAW_NEEDLE_"));
+    ASSERT_NOT_NULL(strstr(inner, "clipped_lines"));
+    ASSERT_NOT_NULL(strstr(inner, "content_next_offset"));
+    ASSERT_NOT_NULL(strstr(inner, "row_offset"));
+    free(inner); free(response);
     cbm_mcp_server_free(srv);
     cbm_unlink(source_path);
     cbm_rmdir(tmp);
@@ -16472,6 +16488,19 @@ TEST(search_code_lines_includes_classified_hits_and_pages) {
         yyjson_doc_free(doc); free(inner); free(response);
     }
     char *response = cbm_mcp_handle_tool(srv, "search_code",
+        "{\"project\":\"test-project\",\"pattern\":\"HandleRequest|ProcessOrder\","
+        "\"mode\":\"lines\",\"raw_limit\":2}");
+    ASSERT_NOT_NULL(response);
+    char *table = extract_text_content(response);
+    ASSERT_NOT_NULL(table);
+    ASSERT_NOT_NULL(strstr(table, "rows: 2  (cols: file line content)"));
+    ASSERT_NOT_NULL(strstr(table, "main.go 3 "));
+    ASSERT_NOT_NULL(strstr(table, "main.go 7 "));
+    ASSERT_NOT_NULL(strstr(table, "HandleRequest"));
+    ASSERT_NOT_NULL(strstr(table, "ProcessOrder"));
+    ASSERT_NULL(strstr(table, "\"-\": 3"));
+    free(table); free(response);
+    response = cbm_mcp_handle_tool(srv, "search_code",
         "{\"project\":\"test-project\",\"pattern\":\"HandleRequest\","
         "\"mode\":\"lines\",\"path_filter\":\"no-such-file\"}");
     ASSERT_NOT_NULL(response);
