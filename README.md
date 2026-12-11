@@ -1018,6 +1018,14 @@ Each whole line comes from the same captured bytes checked against the indexed f
 Previews are bounded to 24 lines, 240 bytes per line, eight files of at most 512 KiB,
 and 64 scanned rows; duplicate file/line pairs appear once. Missing or changed hashes,
 unavailable or oversized source, and budget omissions set `callsite_source_partial`.
+For outbound CALLS, the same option includes `unresolved_outbound_callsites`:
+recorded gaps in the traced caller scope (caller QN, file, line, leaf, reason and
+`verified_source` when the indexed hash matches). These are not resolved edges
+or proposed targets. Gaps are bounded to 12 rows and 64 inspected files for
+preview collection, share the eight-file source capture budget, and report
+`unresolved_outbound_callsites_partial` on incomplete, stale or omitted evidence.
+The scope can include the traversal boundary and is not an exhaustive inbound
+or repository-wide coverage check. Empty source in tree output is unverified.
 These are not all callsites or proof of complete graph coverage. Check index coverage
 and read additional source where needed. The default remains unchanged.
 

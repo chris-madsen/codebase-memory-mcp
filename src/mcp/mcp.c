@@ -653,7 +653,7 @@ static const tool_def_t TOOLS[] = {
      "\"include_evidence\":{\"type\":\"boolean\",\"default\":false,"
      "\"description\":\"One shortest-path edge per row (via_qn, edge_type, site_line/file/callee), confidence.\"},"
      "\"include_source\":{\"type\":\"boolean\",\"default\":false,"
-     "\"description\":\"Hash-verified callsite lines; implies include_evidence.\"}}, "
+     "\"description\":\"Hash-verified resolved and unresolved outbound callsites; implies include_evidence.\"}}, "
      "\"required\":[\"function_name\",\"project\"]}"},
 
     {"get_code_snippet",
@@ -793,7 +793,7 @@ static const tool_def_t TOOLS[] = {
      "\"project\"]}"},
 
     {"check_index_coverage",
-     "Freshness/gaps by paths/scopes or QNs. Summary compact; full raw. Clean is not completeness. Unknown QNs with paths/scopes: unfiltered, flagged.",
+     "Freshness/gaps; needs paths/scopes or exact QNs (definitions only). Summary compact; full raw. Clean is not completeness. Unknown QNs with paths/scopes: unfiltered, flagged.",
      "{\"type\":\"object\",\"properties\":{"
      "\"project\":{\"type\":\"string\"},"
      "\"paths\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"maxItems\":128},"
@@ -9910,6 +9910,23 @@ typedef struct {
     bool partial;
 } trace_sources_t;
 
+/* A coverage gap is a recorded source site, never a resolved CALLS edge.
+ * Borrow caller identity from the traversal; copy strings out of coverage JSON. */
+enum { TRACE_GAP_ROWS = 12, TRACE_GAP_TEXT = 256, TRACE_GAP_FILES = 64 };
+typedef struct {
+    const cbm_node_t *caller;
+    int line;
+    char leaf[TRACE_GAP_TEXT];
+    char reason[TRACE_GAP_TEXT];
+    char source[TRACE_SOURCE_LINE + 1];
+} trace_gap_row_t;
+typedef struct {
+    trace_gap_row_t rows[TRACE_GAP_ROWS];
+    int count;
+    int files;
+    bool partial;
+} trace_gaps_t;
+
 static bool trace_source_line(const cbm_sb_t *bytes, int line, char *out) {
     if (!bytes->buf || line < 1) return false;
     const char *start = bytes->buf, *end = start + bytes->len;
@@ -9935,19 +9952,51 @@ static bool trace_source_line(const cbm_sb_t *bytes, int line, char *out) {
     return true;
 }
 
+static bool trace_source_capture_line(cbm_store_t *store, const char *project, const char *root,
+                                      trace_source_file_t *files, int *file_count,
+                                      const char *path, int line, char *text) {
+    char rel[CBM_SZ_4K];
+    if (!path || line < 1 ||
+        coverage_normalize_rel(path, false, rel, sizeof(rel)) != COVERAGE_PATH_OK ||
+        strcmp(path, rel) != 0) return false;
+    int f = 0;
+    while (f < *file_count && strcmp(path, files[f].path) != 0) f++;
+    if (f == *file_count) {
+        if (*file_count == TRACE_SOURCE_FILES) return false;
+        (*file_count)++;
+        files[f].path = path;
+        bool outside = false, verified = false, ok = false;
+        const char *freshness = coverage_path_freshness_capture(
+            store, project, root, path, &outside, &verified,
+            &files[f].bytes, &ok, TRACE_SOURCE_BYTES);
+        files[f].verified = ok && !outside && coverage_freshness_current(freshness, verified);
+    }
+    return files[f].verified && trace_source_line(&files[f].bytes, line, text);
+}
+
 static void trace_collect_sources(cbm_store_t *store, const char *project, const char *generation,
                                   const trace_edge_context_t *out_ctx, int out_start, int out_len,
                                   const trace_edge_context_t *in_ctx, int in_start, int in_len,
-                                  trace_sources_t *result) {
+                                  trace_sources_t *result, trace_gaps_t *gaps) {
     cbm_project_t proj = {0};
     if (!generation[0] || strcmp(generation, "legacy") == 0 ||
         cbm_store_get_project(store, project, &proj) != CBM_STORE_OK || !proj.root_path) {
         result->partial = true;
+        if (gaps && gaps->count) gaps->partial = true;
         cbm_project_free_fields(&proj);
         return;
     }
     trace_source_file_t files[TRACE_SOURCE_FILES] = {0};
     int file_count = 0, scanned = 0;
+    /* Prioritize gaps over resolved previews; share the same bounded file cache. */
+    if (gaps) {
+        for (int i = 0; i < gaps->count; i++) {
+            trace_gap_row_t *gap = &gaps->rows[i];
+            if (!trace_source_capture_line(store, project, proj.root_path, files, &file_count,
+                                           gap->caller->file_path, gap->line, gap->source))
+                gaps->partial = true;
+        }
+    }
     for (int leg = 0; leg < 2; leg++) {
         const trace_edge_context_t *ctx = leg ? in_ctx : out_ctx;
         int offset = leg ? in_start : out_start;
@@ -9962,10 +10011,8 @@ static void trace_collect_sources(cbm_store_t *store, const char *project, const
             const cbm_node_t *node = edge ? trace_node_by_id(ctx, edge->source_id) : NULL;
             const char *path = trace_edge_site_file(ctx, edge);
             int line = trace_edge_site_line(edge);
-            char rel[CBM_SZ_4K];
             if (!node || !node->project || strcmp(node->project, project) != 0 || !path ||
-                line < 1 || coverage_normalize_rel(path, false, rel, sizeof(rel)) != COVERAGE_PATH_OK ||
-                strcmp(path, rel) != 0) {
+                line < 1) {
                 result->partial = true;
                 continue;
             }
@@ -9977,23 +10024,9 @@ static void trace_collect_sources(cbm_store_t *store, const char *project, const
                 }
             }
             if (duplicate) continue;
-            int f = 0;
-            while (f < file_count && strcmp(path, files[f].path) != 0) f++;
-            if (f == file_count) {
-                if (file_count == TRACE_SOURCE_FILES) {
-                    result->partial = true;
-                    continue;
-                }
-                file_count++;
-                files[f].path = path;
-                bool outside = false, verified = false, ok = false;
-                const char *freshness = coverage_path_freshness_capture(
-                    store, project, proj.root_path, path, &outside, &verified,
-                    &files[f].bytes, &ok, TRACE_SOURCE_BYTES);
-                files[f].verified = ok && !outside && coverage_freshness_current(freshness, verified);
-            }
             trace_source_row_t *row = &result->rows[result->count];
-            if (!files[f].verified || !trace_source_line(&files[f].bytes, line, row->text)) {
+            if (!trace_source_capture_line(store, project, proj.root_path, files, &file_count,
+                                           path, line, row->text)) {
                 result->partial = true;
                 continue;
             }
@@ -10009,7 +10042,52 @@ static void trace_collect_sources(cbm_store_t *store, const char *project, const
         strcmp(current, generation) != 0) {
         result->count = 0;
         result->partial = true;
+        if (gaps) {
+            gaps->count = 0;
+            gaps->partial = true;
+        }
     }
+}
+
+static void trace_gaps_tree(cbm_sb_t *sb, const trace_gaps_t *gaps, bool emit) {
+    if (emit && gaps->count) {
+        const char *cols[] = {"caller_qn", "file", "line", "leaf", "reason", "verified_source"};
+        cbm_tree_table_header(sb, "unresolved_outbound_callsites", gaps->count, cols, 6);
+        for (int i = 0; i < gaps->count; i++) {
+            const trace_gap_row_t *r = &gaps->rows[i];
+            cbm_tree_row_begin(sb);
+            cbm_tree_cell_str(sb, r->caller->qualified_name, true);
+            cbm_tree_cell_str(sb, r->caller->file_path, false);
+            cbm_tree_cell_int(sb, r->line, false);
+            cbm_tree_cell_str(sb, r->leaf, false);
+            cbm_tree_cell_str(sb, r->reason, false);
+            cbm_tree_cell_str(sb, r->source, false);
+            cbm_tree_row_end(sb);
+        }
+    }
+    if ((!emit && gaps->count) || gaps->partial)
+        cbm_tree_scalar_bool(sb, "unresolved_outbound_callsites_partial", true);
+}
+
+static void trace_gaps_json(yyjson_mut_doc *doc, yyjson_mut_val *root,
+                            const trace_gaps_t *gaps, bool emit) {
+    if (emit && gaps->count) {
+        yyjson_mut_val *rows = yyjson_mut_arr(doc);
+        for (int i = 0; i < gaps->count; i++) {
+            const trace_gap_row_t *r = &gaps->rows[i];
+            yyjson_mut_val *row = yyjson_mut_obj(doc);
+            yyjson_mut_obj_add_strcpy(doc, row, "caller_qn", r->caller->qualified_name);
+            yyjson_mut_obj_add_strcpy(doc, row, "file", r->caller->file_path);
+            yyjson_mut_obj_add_int(doc, row, "line", r->line);
+            yyjson_mut_obj_add_strcpy(doc, row, "leaf", r->leaf);
+            yyjson_mut_obj_add_strcpy(doc, row, "reason", r->reason);
+            if (r->source[0]) yyjson_mut_obj_add_strcpy(doc, row, "verified_source", r->source);
+            yyjson_mut_arr_append(rows, row);
+        }
+        yyjson_mut_obj_add_val(doc, root, "unresolved_outbound_callsites", rows);
+    }
+    if ((!emit && gaps->count) || gaps->partial)
+        yyjson_mut_obj_add_bool(doc, root, "unresolved_outbound_callsites_partial", true);
 }
 
 static void trace_sources_tree(cbm_sb_t *sb, const trace_sources_t *sources, bool emit) {
@@ -11270,6 +11348,7 @@ typedef struct {
     CBMHashTable *targets;
     bool unresolved_out;
     bool unresolved_in;
+    trace_gaps_t *gaps;
 } trace_coverage_match_t;
 
 static bool trace_coverage_add_node(CBMHashTable *table, const cbm_node_t *node) {
@@ -11328,6 +11407,30 @@ static bool trace_coverage_may_target_project(const trace_coverage_match_t *matc
     return possible;
 }
 
+static void trace_coverage_add_gap(trace_gaps_t *gaps, const cbm_node_t *caller,
+                                   int line, const char *leaf, const char *reason) {
+    if (!gaps) return;
+    if (line < 1 || !leaf || !reason ||
+        strlen(leaf) >= TRACE_GAP_TEXT || strlen(reason) >= TRACE_GAP_TEXT) {
+        gaps->partial = true;
+        return;
+    }
+    for (int i = 0; i < gaps->count; i++) {
+        const trace_gap_row_t *r = &gaps->rows[i];
+        if (r->caller == caller && r->line == line &&
+            strcmp(r->leaf, leaf) == 0 && strcmp(r->reason, reason) == 0) return;
+    }
+    if (gaps->count == TRACE_GAP_ROWS) {
+        gaps->partial = true;
+        return;
+    }
+    trace_gap_row_t *r = &gaps->rows[gaps->count++];
+    r->caller = caller;
+    r->line = line;
+    memcpy(r->leaf, leaf, strlen(leaf) + 1);
+    memcpy(r->reason, reason, strlen(reason) + 1);
+}
+
 static void trace_coverage_match_site(trace_coverage_match_t *match, const char *rel_path,
                                       yyjson_val *site) {
     const char *caller = yyjson_get_str(yyjson_obj_get(site, "caller"));
@@ -11340,12 +11443,16 @@ static void trace_coverage_match_site(trace_coverage_match_t *match, const char 
      * caller. Check its file and source range too; never match a containing
      * factory merely because its range overlaps. */
     if (caller_node && caller_node->file_path && strcmp(caller_node->file_path, rel_path) == 0 &&
-        (line <= 0 || (line >= caller_node->start_line && line <= caller_node->end_line)) &&
-        ((reason && (strcmp(reason, "local_callable_unresolved") == 0 ||
-                     strcmp(reason, "import_symbol_not_in_registry") == 0 ||
-                     strcmp(reason, "module_symbol_not_in_registry") == 0)) ||
-         trace_coverage_may_target_project(match, leaf))) {
-        match->unresolved_out = true;
+        (line <= 0 || (line >= caller_node->start_line && line <= caller_node->end_line))) {
+        if (match->gaps && match->gaps->files <= TRACE_GAP_FILES &&
+            caller_node->project && strcmp(caller_node->project, match->project) == 0)
+            trace_coverage_add_gap(match->gaps, caller_node, line, leaf, reason);
+        if (!match->unresolved_out &&
+            ((reason && (strcmp(reason, "local_callable_unresolved") == 0 ||
+                         strcmp(reason, "import_symbol_not_in_registry") == 0 ||
+                         strcmp(reason, "module_symbol_not_in_registry") == 0)) ||
+             trace_coverage_may_target_project(match, leaf)))
+            match->unresolved_out = true;
     }
 }
 
@@ -11354,6 +11461,7 @@ static void trace_coverage_match_row(trace_coverage_match_t *match, const cbm_co
     yyjson_val *sites = detail ? yyjson_doc_get_root(detail) : NULL;
     if (!yyjson_is_arr(sites)) {
         match->unresolved_out = true;
+        if (match->gaps) match->gaps->partial = true;
     } else {
         size_t idx;
         size_t max;
@@ -11361,6 +11469,7 @@ static void trace_coverage_match_row(trace_coverage_match_t *match, const cbm_co
         yyjson_arr_foreach(sites, idx, max, site) {
             if (!yyjson_is_obj(site) || yyjson_get_bool(yyjson_obj_get(site, "truncated"))) {
                 match->unresolved_out = true;
+                if (match->gaps) match->gaps->partial = true;
                 break;
             }
             trace_coverage_match_site(match, row->rel_path, site);
@@ -11382,9 +11491,13 @@ static void trace_coverage_query_file(const char *key, void *value, void *userda
     const cbm_node_t *caller = value;
     trace_coverage_query_t *query = userdata;
     const char *path = caller->file_path;
-    if (!query->ok || query->match->unresolved_out || !path || cbm_ht_has(query->files, path)) {
-        return;
-    }
+    if (!query->ok || !path || cbm_ht_has(query->files, path)) return;
+    trace_gaps_t *gaps = query->match->gaps;
+    if (gaps && (gaps->files >= TRACE_GAP_FILES || gaps->count >= TRACE_GAP_ROWS))
+        gaps->partial = true;
+    if (query->match->unresolved_out &&
+        (!gaps || gaps->files >= TRACE_GAP_FILES || gaps->count >= TRACE_GAP_ROWS)) return;
+    if (gaps) gaps->files++;
     cbm_ht_set(query->files, path, value);
     if (!cbm_ht_has(query->files, path)) {
         query->ok = false;
@@ -11419,7 +11532,18 @@ static bool trace_coverage_query_evidence(trace_coverage_match_t *match,
         if (!query.files) {
             return false;
         }
-        cbm_ht_foreach(match->callers, trace_coverage_query_file, &query);
+        if (match->gaps) {
+            /* Stable order: requested roots first, then outbound traversal. */
+            for (int i = 0; i < scope->root_count; i++)
+                trace_coverage_query_file(NULL, (void *)&scope->roots[i], &query);
+            for (int i = 0; i < scope->outbound->visited_count; i++) {
+                const cbm_node_t *n = &scope->outbound->visited[i].node;
+                if (scope->include_tests || !is_test_file(n->file_path))
+                    trace_coverage_query_file(NULL, (void *)n, &query);
+            }
+        } else {
+            cbm_ht_foreach(match->callers, trace_coverage_query_file, &query);
+        }
         cbm_ht_free(query.files);
     }
     if (scope->do_inbound) {
@@ -11428,30 +11552,44 @@ static bool trace_coverage_query_evidence(trace_coverage_match_t *match,
     return query.ok;
 }
 
-static bool trace_coverage_meta_available(cbm_store_t *store, const char *project) {
+static bool trace_coverage_meta_available(cbm_store_t *store, const char *project,
+                                          trace_gaps_t **gaps) {
     cbm_coverage_meta_t meta = {0};
     int rc = cbm_store_coverage_meta_get(store, project, &meta);
     bool available = rc == CBM_STORE_OK &&
                      meta.coverage_version >= CBM_UNRESOLVED_CALL_COVERAGE_VERSION &&
                      meta.unresolved_calls_complete;
+    if (*gaps) {
+        cbm_project_t proj = {0};
+        bool current = available && meta.generation &&
+                       cbm_store_get_project(store, project, &proj) == CBM_STORE_OK &&
+                       proj.indexed_at && strcmp(proj.indexed_at, meta.generation) == 0;
+        cbm_project_free_fields(&proj);
+        if (!current) {
+            (*gaps)->partial = true;
+            *gaps = NULL;
+        }
+    }
     cbm_store_coverage_meta_clear(&meta);
     return available;
 }
 
 static void trace_call_coverage(cbm_store_t *store, const char *project,
                                 const trace_coverage_scope_t *scope, bool includes_calls,
-                                bool *unresolved_out, bool *unresolved_in) {
+                                bool *unresolved_out, bool *unresolved_in, trace_gaps_t *gaps) {
     if (!includes_calls) {
         return;
     }
     trace_coverage_match_t match = {.store = store,
                                     .project = project,
                                     .callers = scope->do_outbound ? cbm_ht_create(0) : NULL,
-                                    .targets = scope->do_inbound ? cbm_ht_create(0) : NULL};
-    bool ok = trace_coverage_meta_available(store, project) &&
+                                    .targets = scope->do_inbound ? cbm_ht_create(0) : NULL,
+                                    .gaps = gaps};
+    bool ok = trace_coverage_meta_available(store, project, &match.gaps) &&
               (!scope->do_outbound || match.callers) && (!scope->do_inbound || match.targets) &&
               trace_coverage_build_sets(&match, scope) &&
               trace_coverage_query_evidence(&match, scope);
+    if (!ok && gaps) gaps->partial = true;
     *unresolved_out = ok ? match.unresolved_out : scope->do_outbound;
     *unresolved_in = ok ? match.unresolved_in : scope->do_inbound;
     cbm_ht_free(match.callers);
@@ -11890,8 +12028,11 @@ static char *handle_trace_call_path(cbm_mcp_server_t *srv, const char *args) {
                                              .include_tests = include_tests,
                                              .do_outbound = do_outbound,
                                              .do_inbound = do_inbound};
+    trace_gaps_t gaps = {0};
+    trace_gaps_t *gap_evidence = include_source && do_outbound && trace_includes_calls ? &gaps : NULL;
     trace_call_coverage(store, project, &coverage_scope, trace_includes_calls, &unresolved_out,
-                        &unresolved_in);
+                        &unresolved_in, gap_evidence);
+    if (gap_evidence && (tr_out.truncated || tr_out.edges_truncated)) gaps.partial = true;
     trace_recursion_t recursion = trace_recursion_metadata(nodes, node_count);
     const char *out_relation = unresolved_out ? "unknown" : (tr_out.truncated ? "gte" : "eq");
     const char *in_relation = unresolved_in ? "unknown" : (tr_in.truncated ? "gte" : "eq");
@@ -11903,7 +12044,7 @@ static char *handle_trace_call_path(cbm_mcp_server_t *srv, const char *args) {
         trace_edge_context_t in_ctx = {
             .full = &tr_in, .roots = nodes, .root_count = node_count, .inbound = true};
         trace_collect_sources(store, project, generation, &out_ctx, out_start, requested_out_len,
-                              &in_ctx, in_start, requested_in_len, &sources);
+                              &in_ctx, in_start, requested_in_len, &sources, gap_evidence);
         sources.partial |= tr_out.edges_truncated || tr_in.edges_truncated;
     }
 
@@ -12043,6 +12184,7 @@ render_trace_output:;
             }
         }
         if (include_source) trace_sources_tree(&sb, &sources, emit_sources);
+        if (gap_evidence) trace_gaps_tree(&sb, gap_evidence, emit_sources);
         if (trace_truncated) {
             cbm_tree_scalar_bool(&sb, "truncated", true);
             cbm_tree_scalar_bool(&sb, "has_more", more_rows);
@@ -12148,6 +12290,7 @@ render_trace_output:;
                                  include_evidence && emit_optional_fields, &in_edge_ctx));
         }
         if (include_source) trace_sources_json(doc, root, &sources, emit_sources);
+        if (gap_evidence) trace_gaps_json(doc, root, gap_evidence, emit_sources);
         if (trace_truncated) {
             yyjson_mut_obj_add_bool(doc, root, "truncated", true);
             yyjson_mut_obj_add_bool(doc, root, "has_more", more_rows);
@@ -12226,6 +12369,7 @@ render_trace_output:;
                 cbm_tree_scalar_str(&floor, "truncation_reason", "output_budget");
                 cbm_tree_scalar_bool(&floor, "output_budget_floor_exceeded", true);
                 if (include_source) cbm_tree_scalar_bool(&floor, "callsite_source_partial", true);
+                if (gap_evidence) trace_gaps_tree(&floor, gap_evidence, false);
                 cbm_tree_scalar_int(&floor, "max_output_bytes", (long long)output_budget_bytes);
                 if (optional_fields_omitted) {
                     cbm_tree_scalar_bool(&floor, "optional_fields_omitted", true);
@@ -12261,6 +12405,7 @@ render_trace_output:;
                 yyjson_mut_obj_add_str(floor_doc, floor, "truncation_reason", "output_budget");
                 yyjson_mut_obj_add_bool(floor_doc, floor, "output_budget_floor_exceeded", true);
                 if (include_source) yyjson_mut_obj_add_bool(floor_doc, floor, "callsite_source_partial", true);
+                if (gap_evidence) trace_gaps_json(floor_doc, floor, gap_evidence, false);
                 yyjson_mut_obj_add_uint(floor_doc, floor, "max_output_bytes", output_budget_bytes);
                 if (optional_fields_omitted) {
                     yyjson_mut_obj_add_bool(floor_doc, floor, "optional_fields_omitted", true);
