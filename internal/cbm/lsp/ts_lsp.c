@@ -30,6 +30,7 @@
 #include "lsp_work.h"
 #include "../../../src/foundation/platform.h"
 #include "../helpers.h"
+#include "../spawn_patterns.h"
 #include "../../../src/foundation/log.h"
 #include "../../../src/foundation/mem_core.h"
 #include <limits.h>
@@ -2837,6 +2838,34 @@ done:
 
 
 // Bind a variable_declarator: `let x: T = init` / `const x = init` / `var x = ...`.
+/* A CommonJS destructured spawn is a lexical binding, not a local callback.
+ * Preserve its provenance in the existing callable binding rather than
+ * treating all same-spelled local variables as process launchers. */
+static const char ts_cjs_process_import_marker[] = "\x01cbm-cjs-process-import";
+
+static bool ts_cjs_process_require(TSLSPContext *ctx, TSNode value) {
+    if (!node_kind_is(value, "call_expression") ||
+        ts_scope_has_binding(ctx->current_scope, "require"))
+        return false;
+    TSNode fn = ts_node_child_by_field_name(value, "function", TS_LSP_FIELD_LEN("function"));
+    if (!node_kind_is(fn, "identifier"))
+        return false;
+    const char *callee = node_text(ctx, fn);
+    if (!callee || strcmp(callee, "require") != 0)
+        return false;
+    TSNode args = ts_node_child_by_field_name(value, "arguments", TS_LSP_FIELD_LEN("arguments"));
+    if (ts_node_named_child_count(args) != 1)
+        return false;
+    TSNode module = ts_node_named_child(args, 0);
+    if (!node_kind_is(module, "string"))
+        return false;
+    const char *literal = node_text(ctx, module);
+    return literal && (strcmp(literal, "\"child_process\"") == 0 ||
+                       strcmp(literal, "'child_process'") == 0 ||
+                       strcmp(literal, "\"node:child_process\"") == 0 ||
+                       strcmp(literal, "'node:child_process'") == 0);
+}
+
 static void bind_variable_declarator(TSLSPContext *ctx, TSNode decl) {
     TSNode name = ts_node_child_by_field_name(decl, "name", TS_LSP_FIELD_LEN("name"));
     TSNode tann = ts_node_child_by_field_name(decl, "type", TS_LSP_FIELD_LEN("type"));
@@ -2883,6 +2912,12 @@ static void bind_variable_declarator(TSLSPContext *ctx, TSNode decl) {
             cbm_scope_bind_callable(ctx->current_scope, nm, bound, callable);
         }
     } else if (node_kind_is(name, "object_pattern")) {
+        // Only a fixed, unreassigned const binding from a proven Node process
+        // import may bypass local_callable_unresolved. Shadowing still wins.
+        TSNode declaration = ts_node_parent(decl);
+        TSNode keyword = ts_node_child(declaration, 0);
+        bool cjs_process_const = node_kind_is(keyword, "const") &&
+                                 ts_cjs_process_require(ctx, value);
         // Destructure object: `const { a, b } = obj` — bind a and b to obj.a and obj.b types.
         uint32_t nc = ts_node_named_child_count(name);
         for (uint32_t i = 0; i < nc; i++) {
@@ -2892,8 +2927,16 @@ static void bind_variable_declarator(TSLSPContext *ctx, TSNode decl) {
             const char *pk = ts_node_type(pn);
             if (strcmp(pk, "shorthand_property_identifier_pattern") == 0) {
                 char *pnm = node_text(ctx, pn);
-                if (pnm)
-                    cbm_scope_bind(ctx->current_scope, pnm, lookup_member_type(ctx, bound, pnm));
+                if (pnm) {
+                    const char *callable = NULL;
+                    if (cjs_process_const && ts_callable_unwritten(ctx, pnm)) {
+                        CBMImport node_import = {.local_name = pnm, .module_path = "child_process"};
+                        if (cbm_spawn_match(ctx->language, pnm, &node_import, 1))
+                            callable = ts_cjs_process_import_marker;
+                    }
+                    cbm_scope_bind_callable(ctx->current_scope, pnm,
+                                            lookup_member_type(ctx, bound, pnm), callable);
+                }
             } else if (strcmp(pk, "pair_pattern") == 0) {
                 TSNode key = ts_node_child_by_field_name(pn, "key", TS_LSP_FIELD_LEN("key"));
                 TSNode val = ts_node_child_by_field_name(pn, "value", TS_LSP_FIELD_LEN("value"));
@@ -3278,7 +3321,11 @@ static void resolve_call_at(TSLSPContext *ctx, TSNode call_node) {
         const CBMScope *owner = ts_scope_binding_owner(ctx->current_scope, name);
         if (owner) {
             const char *target = cbm_scope_lookup_callable(ctx->current_scope, name);
-            if (target) {
+            if (target == ts_cjs_process_import_marker) {
+                /* The native SPAWNS classifier checks the extracted module import;
+                 * no project CALLS target is asserted here. */
+                ts_emit_unresolved_call_at(ctx, name, "external_process_import", call_node);
+            } else if (target) {
                 /* A module's own const function keeps the established direct
                  * call strategy; only an actual alias needs the source leaf. */
                 size_t prefix = ctx->module_qn ? strlen(ctx->module_qn) : 0;
