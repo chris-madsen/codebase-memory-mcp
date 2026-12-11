@@ -2723,6 +2723,43 @@ static const cbm_gbuf_node_t *pxc_barrel_file_of(const cbm_gbuf_t *gbuf, const c
     return NULL;
 }
 
+/* A weak global name match is only safe for a lexical JS/TS import if
+ * the caller's existing IMPORTS edge targets the SAME source file and the
+ * selected symbol is directly exported by that file. This is not a second
+ * resolver: it checks already-indexed graph evidence and fails closed.
+ * Barrel re-exports must be proven by pxc_rx_walk's stronger LSP mapping. */
+bool cbm_pxc_direct_named_import_proven(const cbm_gbuf_t *gbuf, const char *project,
+                                        const char *rel, const char *local_name,
+                                        const char *candidate_qn) {
+    if (!gbuf || !project || !rel || !local_name || !candidate_qn)
+        return false;
+    const cbm_gbuf_node_t *candidate = cbm_gbuf_find_by_qn(gbuf, candidate_qn);
+    if (!pxc_es_star_visible(candidate) || !candidate->file_path)
+        return false;
+    const cbm_gbuf_node_t *file = cbm_pipeline_file_node(gbuf, project, rel);
+    const cbm_gbuf_edge_t **edges = NULL;
+    int count = 0;
+    if (!file || cbm_gbuf_find_edges_by_source_type(gbuf, file->id,
+                                                    "IMPORTS", &edges, &count) != 0)
+        return false;
+    for (int i = 0; i < count; ++i) {
+        char bound[CBM_SZ_256];
+        if (!pxc_edge_string_prop(edges[i]->properties_json, "local_name",
+                                  bound, sizeof(bound)) ||
+            strcmp(bound, local_name) != 0 ||
+            pxc_edge_is_reexport(edges[i]->properties_json))
+            continue;
+        const cbm_gbuf_node_t *import_node =
+            cbm_gbuf_find_by_id(gbuf, edges[i]->target_id);
+        const cbm_gbuf_node_t *import_file =
+            pxc_barrel_file_of(gbuf, project, import_node);
+        if (import_file && import_file->file_path &&
+            strcmp(import_file->file_path, candidate->file_path) == 0)
+            return true;
+    }
+    return false;
+}
+
 static bool pxc_file_reexports(const cbm_gbuf_t *gbuf, const cbm_gbuf_node_t *file) {
     const cbm_gbuf_edge_t **edges = NULL;
     int count = 0;
