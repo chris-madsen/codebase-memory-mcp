@@ -764,10 +764,15 @@ TEST(pipeline_conventions_v29_semantic_index_rebuilds_once) {
     return pc_semantic_index_rebuilds_once(29);
 }
 
+TEST(pipeline_conventions_v30_semantic_index_rebuilds_once) {
+    return pc_semantic_index_rebuilds_once(30);
+}
+
 SUITE(pipeline_conventions) {
     pc_init_status = cbm_init();
     RUN_TEST(pipeline_conventions_v28_semantic_index_rebuilds_once);
     RUN_TEST(pipeline_conventions_v29_semantic_index_rebuilds_once);
+    RUN_TEST(pipeline_conventions_v30_semantic_index_rebuilds_once);
     RUN_TEST(pipeline_conventions_keyword_route_sequential);
     RUN_TEST(pipeline_conventions_keyword_route_parallel);
     RUN_TEST(pipeline_conventions_trpc_factory_sequential);
