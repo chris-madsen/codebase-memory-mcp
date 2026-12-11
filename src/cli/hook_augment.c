@@ -1787,7 +1787,7 @@ static char *ha_lifecycle_json_from_root(cbm_mcp_server_t *srv, yyjson_val *root
         "Router: scout=quick, verify=source checks, auditor=complete scope. "
         "Use trace_path for calls (requested roots, include_source=true), not secondary hypotheses. "
         "Call exposed functions directly; tool_call only for names in the deferred catalog, never directly-listed functions. "
-        "Named definitions/API: batch exact names via search_graph; verify kinds with targeted snippets. "
+        "Named definitions/API: batch exact names via search_graph; use verified_start_lines for kinds; batch snippets only for missing/ambiguous declarations. "
         "Call chains: batch trace with one bounded context=0 search for named source hypotheses/aliases if present; secondary hypotheses are not trace roots. If verified_root_source is absent, use root snippet (max_lines=80). "
         "No search_graph for that root unless ambiguous. site_callee may be an alias of the canonical target, not a hop; verify imports. "
         "recorded_rows_complete=true: unknown totals are coverage gaps, not pagination; do not repeat the trace. "
@@ -1801,13 +1801,12 @@ static char *ha_lifecycle_json_from_root(cbm_mcp_server_t *srv, yyjson_val *root
     if (dialect == HA_DIALECT_HERMES) {
         guidance = "Use the codebase-memory skill. Call visible functions directly; "
                    "only deferred catalog entries need the bridge. "
-                   "Definitions: search_graph; calls: trace_path(include_source=true). "
-                   "Batch trace plus one context=0 search for named hypotheses/aliases if present; no trace of secondary hypotheses. "
-                   "Next batch coverage and specific source gaps; cite each edge's own file. "
-                   "Reuse verified source; native read/grep only if CBM cannot supply needed evidence. "
-                   "Never guess paths/QNs. Verify material claims; coverage for edges, absence, completeness or uncertainty, not verified positives; "
-                   "cite actual edges with site_file:site_line; clean coverage is not proof of completeness. "
-                   "Qualify gaps and follow continuation pages.";
+                   "Definitions: batch exact names via search_graph. Answer from verified_start_lines; "
+                   "batch snippets only for missing/ambiguous declarations. "
+                   "Calls: trace_path(include_source=true); batch one context=0 search for named hypotheses/aliases; no secondary traces. "
+                   "Batch coverage and source gaps; reuse verified source. Native read/grep only if CBM lacks evidence. "
+                   "Never guess paths/QNs. Coverage for edges, absence, completeness or uncertainty, not verified positives. "
+                   "Cite edge site_file:site_line. Clean coverage is not proof of completeness. Qualify gaps; follow pages.";
     }
     if (project && !drop_ancestor) {
         char safe_project[HA_METADATA_CAP];
