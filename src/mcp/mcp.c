@@ -716,7 +716,7 @@ static const tool_def_t TOOLS[] = {
      "\"additionalProperties\":false}"},
 
     {"get_architecture",
-     "Static architecture; poll pending jobs. include_behavior_evidence adds indexed call arguments, parameters and return types, not runtime/dataflow.",
+     "Static architecture; poll pending jobs. include_behavior_evidence=true adds indexed call arguments, parameter declarations and return types; not full dataflow or runtime traces.",
      /* The aspects enum mirrors VALID_ASPECTS (see aspect_is_valid) — update both together. */
      "{\"type\":\"object\",\"properties\":{\"project\":{\"type\":\"string\"},\"path\":{\"type\":"
      "\"string\",\"description\":\"Directory prefix.\"},"
@@ -799,7 +799,7 @@ static const tool_def_t TOOLS[] = {
      "\"project\"]}"},
 
     {"check_index_coverage",
-     "Best-effort path/scope freshness and gaps. summary: counts; symbols: sites; full: raw. "
+     "Best-effort freshness and gaps; needs paths/scopes. summary: counts; symbols: sites; full: raw. "
      "Clean does not prove completeness.",
      "{\"type\":\"object\",\"properties\":{"
      "\"project\":{\"type\":\"string\"},"
