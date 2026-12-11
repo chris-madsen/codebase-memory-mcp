@@ -11116,6 +11116,74 @@ TEST(tool_trace_path_verified_callsite_source) {
     PASS();
 }
 
+TEST(tool_search_graph_verified_start_lines) {
+    char tmp[256];
+    cbm_mcp_server_t *srv = setup_snippet_server(tmp, sizeof(tmp));
+    ASSERT_NOT_NULL(srv);
+    cbm_store_t *st = cbm_mcp_server_store(srv);
+    const char *project = "test-project";
+    char path[512];
+    snprintf(path, sizeof(path), "%s/project/main.go", tmp);
+    FILE *fp = fopen(path, "w");
+    ASSERT_NOT_NULL(fp);
+    fputs("package main\nfunc StartA() {}\nfunc StartB() {}\n", fp);
+    fclose(fp);
+    cbm_node_t a = {.project = project, .label = "Function", .name = "StartA",
+                    .qualified_name = "test-project.StartA", .file_path = "main.go",
+                    .start_line = 2, .end_line = 2};
+    cbm_node_t b = {.project = project, .label = "Function", .name = "StartB",
+                    .qualified_name = "test-project.StartB", .file_path = "main.go",
+                    .start_line = 3, .end_line = 3};
+    ASSERT_GT(cbm_store_upsert_node(st, &a), 0);
+    ASSERT_GT(cbm_store_upsert_node(st, &b), 0);
+    ASSERT_EQ(record_main_go_hash(st, tmp, true, true), CBM_STORE_OK);
+    const char *args = "{\"project\":\"test-project\",\"name_pattern\":\"^(StartA|StartB)$\","
+                       "\"format\":\"json\"}";
+    char *resp = cbm_mcp_handle_tool(srv, "search_graph", args);
+    char *inner = extract_text_content(resp);
+    ASSERT_NOT_NULL(inner);
+    yyjson_doc *doc = yyjson_read(inner, strlen(inner), 0);
+    ASSERT_NOT_NULL(doc);
+    yyjson_val *root = yyjson_doc_get_root(doc);
+    yyjson_val *rows = yyjson_obj_get(root, "verified_start_lines");
+    ASSERT_EQ(yyjson_arr_size(rows), 2U);
+    ASSERT_NOT_NULL(yyjson_obj_get(root, "store_generation"));
+    ASSERT_NULL(yyjson_obj_get(root, "verified_start_lines_partial"));
+    ASSERT_EQ(yyjson_get_int(yyjson_obj_get(yyjson_arr_get(rows, 0), "line")), 2);
+    ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(yyjson_arr_get(rows, 0), "qn")),
+                  "test-project.StartA");
+    ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(yyjson_arr_get(rows, 0), "source")),
+                  "func StartA() {}");
+    yyjson_doc_free(doc); free(inner); free(resp);
+
+    resp = cbm_mcp_handle_tool(srv, "search_graph",
+        "{\"project\":\"test-project\",\"name_pattern\":\"^(StartA|StartB)$\"}");
+    inner = extract_text_content(resp);
+    ASSERT_NOT_NULL(strstr(inner, "verified_start_lines"));
+    ASSERT_NOT_NULL(strstr(inner, "func StartB() {}"));
+    free(inner); free(resp);
+
+    const char *no_source[] = {
+        "{\"project\":\"test-project\",\"name_pattern\":\"Start\"}",
+        "{\"project\":\"test-project\",\"name_pattern\":\"^(StartA|StartB)$\",\"limit\":1}",
+        "{\"project\":\"test-project\",\"name_pattern\":\"^(StartA|StartB)$\",\"detail\":\"ids\"}"
+    };
+    for (size_t i = 0; i < sizeof(no_source) / sizeof(no_source[0]); i++) {
+        resp = cbm_mcp_handle_tool(srv, "search_graph", no_source[i]);
+        inner = extract_text_content(resp);
+        ASSERT_NULL(strstr(inner, "verified_start_lines"));
+        free(inner); free(resp);
+    }
+    ASSERT_EQ(record_main_go_hash(st, tmp, false, true), CBM_STORE_OK);
+    resp = cbm_mcp_handle_tool(srv, "search_graph", args);
+    inner = extract_text_content(resp);
+    ASSERT_NULL(strstr(inner, "verified_start_lines"));
+    free(inner); free(resp);
+    cbm_mcp_server_free(srv);
+    cleanup_snippet_dir(tmp);
+    PASS();
+}
+
 TEST(tool_trace_path_unresolved_outbound_source) {
     char tmp[256];
     cbm_mcp_server_t *srv = setup_snippet_server(tmp, sizeof(tmp));
@@ -30262,6 +30330,7 @@ SUITE(mcp) {
     RUN_TEST(tool_trace_call_path_qn_fallback_frees_name_miss);
     RUN_TEST(trace_evidence_strategy_class_vocabulary_is_closed);
     RUN_TEST(tool_trace_path_verified_callsite_source);
+    RUN_TEST(tool_search_graph_verified_start_lines);
     RUN_TEST(tool_trace_path_unresolved_outbound_source);
     RUN_TEST(tool_trace_path_evidence_is_opt_in_and_class_mapped);
     RUN_TEST(tool_trace_path_reads_only_relevant_unresolved_evidence);

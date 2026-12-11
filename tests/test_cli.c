@@ -12745,8 +12745,8 @@ TEST(cli_generated_guidance_states_executable_call_forms) {
         "only deferred catalog entries need the bridge", "One local invocation per bridge call",
         "Definitions/kinds/QNs", "search_graph(name_pattern=\"^(A|B)$\")",
         "stop positive lookup when verified", "Do not trace calls for a definition-only task",
-        "parallel search_graph", "source_mode=full,max_lines=4",
-        "Match verified QNs/paths", "Skip coverage for verified positives",
+        "Reuse verified_start_lines", "source_mode=full,max_lines=4",
+        "parallel snippets only for missing/ambiguous declarations", "Skip broad search and coverage for verified positives",
         "trace_path(include_source=true", "context=0 for broad searches",
         "No routine parallel search_code/grep", "independent source questions",
         "specific gaps", "Native read/grep/list only if CBM cannot supply needed evidence",
@@ -12800,7 +12800,7 @@ TEST(cli_codex_skill_migrates_every_released_legacy_payload) {
     cbm_cli_set_client_selection_for_testing("codex");
 
     size_t released_count = cbm_cli_released_skill_content_count();
-    bool migrated_all = released_count == 25U;
+    bool migrated_all = released_count == 26U;
     for (size_t i = 0U; migrated_all && i < released_count; i++) {
         const char *released = cbm_cli_released_skill_content_at(i);
         ASSERT_NOT_NULL(released);

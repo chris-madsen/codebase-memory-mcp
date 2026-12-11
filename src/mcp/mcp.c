@@ -572,7 +572,7 @@ static const tool_def_t TOOLS[] = {
     {"search_graph",
      "Find symbols via BM25 query, regex name/qn filters, or semantic_query. "
      "Rows keep qn/file/lines and in/out over CALLS/USAGE/CALL_REFERENCE/INHERITS/IMPLEMENTS. "
-     "Known symbol: trace/snippet directly; anchored name_pattern for discovery.",
+     "Anchored name lookup may include verified_start_lines; reuse them. Trace/snippet for missing evidence.",
      "{\"type\":\"object\",\"properties\":{\"project\":{\"type\":\"string\"},"
      "\"query\":{\"type\":\"string\",\"description\":\"BM25 full-text. Without label, Variable, "
      "File, Folder, Project are excluded.\"},"
@@ -4956,7 +4956,19 @@ static size_t sg_qn_prefix_len(const char *qn, const char *name) {
     return last;
 }
 
+enum { SG_START_MAX = 8, SG_START_LINE_BYTES = 240 };
 typedef struct {
+    char generation[96];
+    char lines[SG_START_MAX][SG_START_LINE_BYTES + 1];
+    int count;
+} sg_verified_starts_t;
+
+static void sg_collect_verified_starts(cbm_store_t *store, const char *project,
+                                       const cbm_search_output_t *out,
+                                       sg_verified_starts_t *starts);
+
+typedef struct {
+    const sg_verified_starts_t *starts;
     int returned;
     int fields_returned;
     int semantic_returned;
@@ -5473,6 +5485,22 @@ static char *sg_render_payload(bool json_format, const cbm_search_output_t *out,
                                          relationship, plan->connected_returned, plan->returned);
             }
         }
+        if (plan->starts && plan->starts->count) {
+            const char *cols[] = {"qn", "line", "source"};
+            cbm_tree_scalar_str(&sb, "store_generation", plan->starts->generation);
+            cbm_tree_table_header(&sb, "verified_start_lines", plan->starts->count, cols, 3);
+            for (int i = 0; i < plan->returned; i++) {
+                if (!plan->starts->lines[i][0]) continue;
+                const cbm_node_t *node = &out->results[i].node;
+                cbm_tree_row_begin(&sb);
+                cbm_tree_cell_str(&sb, node->qualified_name, true);
+                cbm_tree_cell_int(&sb, node->start_line, false);
+                cbm_tree_cell_str(&sb, plan->starts->lines[i], false);
+                cbm_tree_row_end(&sb);
+            }
+            if (plan->starts->count < plan->returned)
+                cbm_tree_scalar_bool(&sb, "verified_start_lines_partial", true);
+        }
         if (semantic->present) {
             sg_emit_semantic_paging_tree(&sb, semantic, plan->semantic_returned);
             emit_semantic_results_toon(&sb, semantic->results, plan->semantic_returned);
@@ -5500,6 +5528,22 @@ static char *sg_render_payload(bool json_format, const cbm_search_output_t *out,
         /* The structured shape stays stable for semantic-only calls: an empty
          * groups array rather than an absent structural section. */
         yyjson_mut_obj_add_val(doc, root, "groups", yyjson_mut_arr(doc));
+    }
+    if (plan->starts && plan->starts->count) {
+        yyjson_mut_obj_add_strcpy(doc, root, "store_generation", plan->starts->generation);
+        yyjson_mut_val *rows = yyjson_mut_arr(doc);
+        for (int i = 0; i < plan->returned; i++) {
+            if (!plan->starts->lines[i][0]) continue;
+            const cbm_node_t *node = &out->results[i].node;
+            yyjson_mut_val *row = yyjson_mut_obj(doc);
+            yyjson_mut_obj_add_strcpy(doc, row, "qn", node->qualified_name);
+            yyjson_mut_obj_add_int(doc, row, "line", node->start_line);
+            yyjson_mut_obj_add_strcpy(doc, row, "source", plan->starts->lines[i]);
+            yyjson_mut_arr_append(rows, row);
+        }
+        yyjson_mut_obj_add_val(doc, root, "verified_start_lines", rows);
+        if (plan->starts->count < plan->returned)
+            yyjson_mut_obj_add_bool(doc, root, "verified_start_lines_partial", true);
     }
     if (semantic->present) {
         sg_emit_semantic_paging_json(doc, root, semantic, plan->semantic_returned);
@@ -5746,6 +5790,16 @@ static char *handle_search_graph(cbm_mcp_server_t *srv, const char *args) {
                        exclude_entry_points || min_degree != CBM_NOT_FOUND ||
                        max_degree != CBM_NOT_FOUND;
     bool semantic_only = sq_present && !has_filters;
+    /* Small anchored name lookups can answer positive definition questions
+     * with source in the same response. Never expand broad/paged searches. */
+    sg_verified_starts_t starts = {0};
+    size_t name_len = name_pattern ? strlen(name_pattern) : 0;
+    bool want_starts = !sq_present && !detail_ids && !include_connected &&
+                       !relationship && offset == 0 && name_len >= 3 &&
+                       name_pattern[0] == '^' && name_pattern[name_len - 1] == '$';
+    if (want_starts &&
+        cbm_store_generation(store, starts.generation, sizeof(starts.generation)) != CBM_STORE_OK)
+        starts.generation[0] = '\0';
     cbm_search_output_t out = {0};
     char search_error[CBM_SZ_512] = "";
     if (!semantic_only && cbm_store_search(store, &params, &out) != CBM_STORE_OK) {
@@ -5770,8 +5824,13 @@ static char *handle_search_graph(cbm_mcp_server_t *srv, const char *args) {
         diagnostic_hint = "Core qn/name/label/file/lines fields are already present.";
     }
 
+    if (want_starts && !search_error[0] && out.count > 0 &&
+        out.count <= SG_START_MAX && out.count == out.total)
+        sg_collect_verified_starts(store, project, &out, &starts);
+
     int requested_fields = detail_ids ? 0 : nfields;
     sg_render_plan_t plan = {
+        .starts = starts.count ? &starts : NULL,
         .returned = out.count,
         .fields_returned = requested_fields,
         .semantic_returned = semantic_page_count,
@@ -5797,7 +5856,9 @@ static char *handle_search_graph(cbm_mcp_server_t *srv, const char *args) {
         /* Preserve core graph answers in their stable ranked/name order.
          * Diagnostics and opt-in enrichment yield first, then whole lower-
          * ranked rows. No identifier, path, or field value is byte-sliced. */
-        if (plan.core_hint_returned) {
+        if (plan.starts) {
+            plan.starts = NULL;
+        } else if (plan.core_hint_returned) {
             plan.core_hint_returned = false;
         } else if (plan.connected_returned) {
             plan.connected_returned = false;
@@ -9981,6 +10042,41 @@ static bool trace_source_capture_line(cbm_store_t *store, const char *project, c
     if (line < 1) return false;
     cbm_sb_t *bytes = trace_source_capture(store, project, root, files, file_count, path);
     return bytes && trace_source_line(bytes, line, text);
+}
+
+/* Share trace's bounded, hash-checked capture and path containment. Source is
+ * only the indexed start line, not a declaration parser or a full body.
+ * The generation must span both the graph lookup and source capture. */
+static void sg_collect_verified_starts(cbm_store_t *store, const char *project,
+                                       const cbm_search_output_t *out,
+                                       sg_verified_starts_t *starts) {
+    cbm_project_t proj = {0};
+    if (!starts->generation[0] || strcmp(starts->generation, "legacy") == 0 ||
+        cbm_store_get_project(store, project, &proj) != CBM_STORE_OK || !proj.root_path) {
+        cbm_project_free_fields(&proj);
+        return;
+    }
+    _Static_assert((int)SG_START_MAX <= (int)TRACE_SOURCE_FILES, "start file limit");
+    _Static_assert((int)SG_START_LINE_BYTES == (int)TRACE_SOURCE_LINE, "start line capacity");
+    trace_source_file_t files[TRACE_SOURCE_FILES] = {0};
+    int file_count = 0;
+    for (int i = 0; i < out->count; i++) {
+        const cbm_node_t *node = &out->results[i].node;
+        if (!node->project || strcmp(node->project, project) != 0 ||
+            !node->qualified_name || !node->qualified_name[0] || node->start_line < 1)
+            continue;
+        cbm_sb_t *bytes = trace_source_capture(store, project, proj.root_path, files,
+                                               &file_count, node->file_path);
+        if (bytes && bytes->buf && !memchr(bytes->buf, '\0', bytes->len) &&
+            trace_source_line(bytes, node->start_line, starts->lines[i]))
+            starts->count++;
+    }
+    for (int i = 0; i < file_count; i++) cbm_sb_free(&files[i].bytes);
+    cbm_project_free_fields(&proj);
+    char current[96] = "";
+    if (cbm_store_generation(store, current, sizeof(current)) != CBM_STORE_OK ||
+        strcmp(current, starts->generation) != 0)
+        starts->count = 0;
 }
 
 /* Reject malformed/control bytes instead of labeling a lossy preview exact. */
