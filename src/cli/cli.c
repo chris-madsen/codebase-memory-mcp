@@ -1963,6 +1963,63 @@ static const char skill_content[] =
     "Reuse the hook's project; if unknown use list_projects and choose root_path containing cwd. "
     "Use exact name or absolute directory. Check index_status only for identity/freshness uncertainty or graph changes.\n"
     "## Choose the retrieval by task\n"
+    "Definitions/kinds/QNs: search_graph(name_pattern=\"^(A|B)$\"). Reuse verified_start_lines; "
+    "parallel snippets only for missing/ambiguous declarations (source_mode=full,max_lines=4). "
+    "Skip broad search and coverage for verified positives; stop positive lookup when verified. Do not trace calls for a definition-only task.\n"
+    "Calls: start with trace_path(include_source=true, requested root/depth/direction). "
+    "No routine parallel search_code/grep; search in parallel only for independent source questions "
+    "not answered by that trace. Secondary hypotheses are not trace roots. "
+    "Reuse verified_root_source or get_code_snippet by the same short name (max_lines=80) if missing; "
+    "no search_graph for that root unless ambiguous.\n"
+    "Next round: batch independent source checks for specific gaps and check_index_coverage once for material claims "
+    "about edges/absence/full scope. Use exact QNs of root and nodes whose next hops are claimed, "
+    "actual returned evidence paths and relevant scopes; symbols alone cover definition files only. "
+    "Never build QNs from paths or guess paths. Use diagnostics=summary for broad file checks, "
+    "none/full for material details; omit symbols for full-file diagnostics. "
+    "For missing callsites/aliases/dynamic targets use narrow search_code(mode=lines, context=4) on actual paths. "
+    "Use context=0 for broad searches; raw_limit=30, paginate via raw_offset. "
+    "path_filter is repo-relative regex; file_pattern is glob. Lines default regex, regex=false "
+    "literal; other modes default literal, set regex=true for regex. "
+    "Native read/grep/list only if CBM cannot supply needed evidence, or for non-graph file tasks. "
+    "Zero selected files is not negative evidence.\n"
+    "## Evidence\n"
+    "Reuse verified_root_source, verified_callsites and content_verified=true source at the current generation; "
+    "read only missing lines. Never re-fetch verified ranges via another tool unless freshness changed "
+    "or conflicting evidence requires it. Source-context fragments follow source_context_rule. "
+    "recorded_rows_complete=true: unknown totals are coverage gaps, not pagination; do not repeat trace. "
+    "Respect total_relation, has_more, truncated, next_cursor; unknown totals are not zero. "
+    "Clean coverage never proves completeness. Qualify stale metadata, unresolved sites and incomplete pages.\n"
+    "Grouped QN = nonempty prefix + \".\" + name, or name alone. The prefix alone may identify a different container. "
+    "Reachability rows are not edge pairs; do not infer adjacency from hop levels. Evidence gives one recorded "
+    "shortest-path edge per row. Inbound: row CALLS via_qn; outbound: via_qn CALLS row. "
+    "Cite actual requested hop edges with site_file:site_line and uncertainty. site_callee alias is not a hop; "
+    "unresolved_outbound_callsites are source gaps, not edges. Never label dynamic targets recorded.\n"
+    "query_graph for alternate/exact edges (unaliased qualified_name projections): "
+    "MATCH (a)-[:CALLS]->(b) WHERE a.qualified_name = 'Q' RETURN a.qualified_name, b.qualified_name; "
+    "for second-level MATCH (a)-[:CALLS]->(b)-[:CALLS]->(c) WHERE a.qualified_name = 'Q' "
+    "RETURN b.qualified_name, c.qualified_name. Relationship filters are degree filters; "
+    "BM25 query or semantic_query, not both. Isolated nodes aren't all dead code: check CALLS, CALL_REFERENCE, "
+    "entry points, dynamic dispatch and coverage before removal. "
+    "Scout: provisional lookup only; verify material source; auditor: complete requested scope. "
+    "Answer when evidence suffices.\n"
+    "After compaction/delegation retain project, generation, scope, QNs, paths, coverage, "
+    "pagination and evidence. Children without MCP use source checks; never claim inherited tools.\n";
+
+/* Previous stock skill before verified start lines. */
+static const char released_skill_content_fork_before_verified_starts[] =
+    "---\n"
+    "name: codebase-memory\n"
+    "description: \"Structural code exploration, callers/callees, call chains, "
+    "architecture, dependencies, impact, dead code and graph queries.\"\n"
+    "---\n\n"
+    "# Codebase Memory\n"
+    "Graph for structure; source for material claims. Stay in scope.\n"
+    "Call functions in your visible tool list by their exact exposed name, directly, in parallel. "
+    "In Hermes only deferred catalog entries need the bridge; known arguments need no discovery. "
+    "Describe unknown schemas together; search only unknown names. One local invocation per bridge call.\n"
+    "Reuse the hook's project; if unknown use list_projects and choose root_path containing cwd. "
+    "Use exact name or absolute directory. Check index_status only for identity/freshness uncertainty or graph changes.\n"
+    "## Choose the retrieval by task\n"
     "Definitions/kinds/QNs: parallel search_graph(name_pattern=\"^(A|B)$\") and get_code_snippet "
     "per short name (source_mode=full,max_lines=4). Match verified QNs/paths; refine ambiguity/missing lines. "
     "Skip coverage for verified positives; stop positive lookup when verified. Do not trace calls for a definition-only task.\n"
@@ -4206,8 +4263,9 @@ static const char *const released_skill_contents[] = {
     released_skill_content_fork_before_p0_compaction,
     released_skill_content_fork_before_positive_batch,
     released_skill_content_fork_before_gap_only,
+    released_skill_content_fork_before_verified_starts,
 };
-enum { RELEASED_SKILL_CONTENT_COUNT = 25 };
+enum { RELEASED_SKILL_CONTENT_COUNT = 26 };
 
 static const char codex_instructions_content[] =
     "For structural codebase exploration, use the installed `codebase-memory` skill.\n";
