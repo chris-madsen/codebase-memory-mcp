@@ -731,7 +731,7 @@ static const tool_def_t TOOLS[] = {
      "\"required\":[\"project\"]}"},
 
     {"search_code",
-     "Text search: mode=lines for exact matching source lines; compact for graph-ranked symbols.",
+     "Text search: lines for matches; compact for symbols. Small scoped context=0 searches may return verified_match_offsets (absolute row offsets; no reread needed for those lines).",
      "{\"type\":\"object\",\"properties\":{\"pattern\":{\"type\":\"string\"},\"project\":{\"type\":"
      "\"string\"},\"file_pattern\":{\"type\":\"string\",\"description\":\"Filename glob; "
      "with /: relative path (** any dirs).\"},"
@@ -19337,6 +19337,18 @@ static char *search_lines_payload(const grep_match_t *raw, int total, int start,
     }
     if (json_format) yyjson_mut_obj_add_val(doc, root, "rows", rows);
     if (clipped) yyjson_mut_obj_add_val(doc, root, "clipped_lines", clipped);
+    if (radius == 0 && contexts && context_generation[0]) {
+        /* The matching source line is already in rows. Certify it without
+         * duplicating it or fetching surrounding source. Offsets are absolute. */
+        yyjson_mut_val *verified = yyjson_mut_arr(doc);
+        for (int i = 0; i < count; i++) {
+            if (contexts[i].text) yyjson_mut_arr_add_int(doc, verified, start + i);
+        }
+        if (yyjson_mut_arr_size(verified)) {
+            yyjson_mut_obj_add_str(doc, root, "verified_match_generation", context_generation);
+            yyjson_mut_obj_add_val(doc, root, "verified_match_offsets", verified);
+        }
+    }
     if (radius > 0) {
         yyjson_mut_obj_add_int(doc, root, "context_radius", radius);
         yyjson_mut_val *windows = yyjson_mut_arr(doc);
@@ -19861,9 +19873,6 @@ static char *handle_search_code(cbm_mcp_server_t *srv, const char *args) {
         int start = raw_offset < raw_count ? raw_offset : raw_count;
         int count = raw_stored_count;
         int radius = context_lines > SEARCH_LINE_CONTEXT_MAX ? SEARCH_LINE_CONTEXT_MAX : context_lines;
-        search_line_context_t *contexts = radius && count ? calloc((size_t)count, sizeof(*contexts)) : NULL;
-        char context_generation[96] = "";
-        if (contexts) search_line_context_collect(store, project, root_path, raw, count, radius, contexts, context_generation);
         int selected_files = scoped ? scoped_written : -1;
 #ifdef _WIN32
         /* Some Windows basename globs are applied after the filelist. The
@@ -19872,9 +19881,28 @@ static char *handle_search_code(cbm_mcp_server_t *srv, const char *args) {
             !cbm_search_code_file_pattern_can_prefilter(file_pattern))
             selected_files = -1;
 #endif
+        /* Small explicit scopes can certify exact matches at context=0. The
+         * existing capture/generation fence also bounds file reads. No new
+         * hashing work for unscoped or large searches. */
+        bool verify_matches = radius == 0 && count <= 30 && selected_files > 0 &&
+                              selected_files <= TRACE_SOURCE_FILES &&
+                              (has_path_filter || file_pattern);
+        search_line_context_t *contexts = (radius || verify_matches) && count
+                                              ? calloc((size_t)count, sizeof(*contexts)) : NULL;
+        char context_generation[96] = "";
+        if (contexts) search_line_context_collect(store, project, root_path, raw, count, radius, contexts, context_generation);
         char *payload = search_lines_payload(raw, raw_count, start, count, scoped, selected_files, use_regex,
                                             pat_has_regex_syntax && !use_regex, false, json_format,
                                             contexts, radius, context_generation);
+        if (verify_matches && contexts && payload && strlen(payload) > byte_budget) {
+            /* Verification is optional; do not reduce the matching-line page
+             * just to fit additive provenance. */
+            free(payload);
+            context_generation[0] = '\0';
+            payload = search_lines_payload(raw, raw_count, start, count, scoped, selected_files, use_regex,
+                                           pat_has_regex_syntax && !use_regex, false, json_format,
+                                           contexts, radius, context_generation);
+        }
         while (payload && strlen(payload) > byte_budget && count > 0) {
             free(payload);
             payload = search_lines_payload(raw, raw_count, start, --count, scoped, selected_files, use_regex,
