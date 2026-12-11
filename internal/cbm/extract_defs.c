@@ -16183,6 +16183,56 @@ static void walk_defs(CBMExtractCtx *ctx, TSNode root, const CBMLangSpec *spec, 
     }
 }
 
+/* A local named export statement (export { foo }) exports the already
+ * declared binding without wrapping its declaration in export_statement.
+ * Collect only unaliased names; renamed locals require an exported-name map
+ * rather than pretending the local spelling is exported. Work is O(file AST
+ * top-level + definitions) and only builds a name set when such a clause
+ * exists. */
+static void es_mark_local_named_exports(CBMExtractCtx *ctx) {
+    if (!ctx || (ctx->language != CBM_LANG_JAVASCRIPT &&
+                 ctx->language != CBM_LANG_TYPESCRIPT && ctx->language != CBM_LANG_TSX))
+        return;
+    CBMHashTable *names = NULL;
+    uint32_t count = ts_node_named_child_count(ctx->root);
+    for (uint32_t i = 0; i < count; ++i) {
+        TSNode stmt = ts_node_named_child(ctx->root, i);
+        if (strcmp(ts_node_type(stmt), "export_statement") != 0 ||
+            !ts_node_is_null(ts_node_child_by_field_name(stmt, TS_FIELD("source"))))
+            continue;
+        TSNode clause = cbm_find_child_by_kind(stmt, "export_clause");
+        uint32_t specs = ts_node_is_null(clause) ? 0 : ts_node_named_child_count(clause);
+        for (uint32_t j = 0; j < specs; ++j) {
+            TSNode spec = ts_node_named_child(clause, j);
+            if (strcmp(ts_node_type(spec), "export_specifier") != 0)
+                continue;
+            TSNode name = ts_node_child_by_field_name(spec, TS_FIELD("name"));
+            TSNode alias = ts_node_child_by_field_name(spec, TS_FIELD("alias"));
+            if (ts_node_is_null(name))
+                continue;
+            const char *local = cbm_node_text(ctx->arena, name, ctx->source);
+            const char *public_name = ts_node_is_null(alias)
+                                          ? local : cbm_node_text(ctx->arena, alias, ctx->source);
+            if (!local || !public_name || strcmp(local, public_name) != 0 ||
+                strcmp(public_name, "default") == 0)
+                continue;
+            if (!names)
+                names = cbm_ht_create(CBM_SZ_16);
+            if (names)
+                cbm_ht_set(names, local, (void *)(uintptr_t)1);
+        }
+    }
+    if (!names)
+        return;
+    for (int i = 0; i < ctx->result->defs.count; ++i) {
+        CBMDefinition *d = &ctx->result->defs.items[i];
+        if (!d->parent_class && d->name && cbm_ht_has(names, d->name) &&
+            d->label && strcmp(d->label, "Module") != 0)
+            d->es_star_exported = true;
+    }
+    cbm_ht_free(names);
+}
+
 void cbm_extract_definitions_without_module(CBMExtractCtx *ctx) {
     const CBMLangSpec *spec = cbm_lang_spec(ctx->language);
     if (!spec) {
@@ -16332,6 +16382,7 @@ void cbm_extract_definitions(CBMExtractCtx *ctx) {
     ctx->result->module_doc = extract_module_doc(ctx);
 
     cbm_extract_definitions_without_module(ctx);
+    es_mark_local_named_exports(ctx);
     if (ctx->language == CBM_LANG_PERL) {
         /* after the subs: the POD sections they hold are not the module's */
         ctx->result->module_doc = doc_perl_module(ctx);
