@@ -2841,7 +2841,7 @@ done:
 /* A CommonJS destructured spawn is a lexical binding, not a local callback.
  * Preserve its provenance in the existing callable binding rather than
  * treating all same-spelled local variables as process launchers. */
-static const char ts_cjs_process_import_marker[] = "\x01cbm-cjs-process-import";
+static const char ts_cjs_process_import_marker[] = "__cbm_cjs_process_import__";
 
 static bool ts_cjs_process_require(TSLSPContext *ctx, TSNode value) {
     if (!node_kind_is(value, "call_expression") ||
