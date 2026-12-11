@@ -12738,10 +12738,13 @@ TEST(cli_generated_guidance_states_executable_call_forms) {
      * Budget bytes, and keep the native bridge recipe executable without
      * needless describe/search rounds when the model already knows the args. */
     ASSERT_LT(strlen(skill), 6000U);
+    ASSERT_NULL(strstr(skill, "mcp__codebase_memory_mcp__trace_path"));
     const char *required[] = {
         "shorthand", "\"function_name\":\"N\"", "\"include_source\":true",
         "\"mode\":\"lines\"", "\"regex\":true", "\"symbols\":[\"Q\"]",
-        "\"calls\":[{\"name\":\"mcp__codebase_memory_mcp__trace_path\",\"arguments\":",
+        "\"calls\":[{\"name\":\"mcp__codebase_memory_mcp__list_projects\",\"arguments\":",
+        "NEVER send a directly-listed tool", "context=0 for broad searches",
+        "Inbound: row CALLS via_qn; outbound: via_qn CALLS row",
         "One local invocation per bridge call", "For unknown arguments batch tool_describe",
         "only search for unknown names (one query per capability)",
         "not edge pairs", "do not infer adjacency from hop levels",
@@ -12787,7 +12790,7 @@ TEST(cli_codex_skill_migrates_every_released_legacy_payload) {
     cbm_cli_set_client_selection_for_testing("codex");
 
     size_t released_count = cbm_cli_released_skill_content_count();
-    bool migrated_all = released_count == 20U;
+    bool migrated_all = released_count == 21U;
     for (size_t i = 0U; migrated_all && i < released_count; i++) {
         const char *released = cbm_cli_released_skill_content_at(i);
         ASSERT_NOT_NULL(released);
@@ -16900,6 +16903,7 @@ TEST(cli_hook_augment_hermes_dialect_contract) {
     ASSERT(strstr(yyjson_get_str(context), "site_file:site_line") != NULL);
     ASSERT(strstr(yyjson_get_str(context), "recorded_rows_complete=true") != NULL);
     ASSERT(strstr(yyjson_get_str(context), "verified_root_source") != NULL);
+    ASSERT(strstr(yyjson_get_str(context), "tool_call only for names in the deferred catalog") != NULL);
     ASSERT(strstr(yyjson_get_str(context), "No search_graph for that root unless ambiguous") != NULL);
     ASSERT(strstr(yyjson_get_str(context), "nodes whose next hops are claimed") != NULL);
     ASSERT(strstr(yyjson_get_str(context), "not a hop") != NULL);
