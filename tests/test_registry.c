@@ -2469,6 +2469,56 @@ TEST(weak_call_guards_share_one_drop_list) {
     PASS();
 }
 
+/* A relative barrel import still owns a lexical identifier even when
+ * native export visibility disproves the requested symbol. A registry's
+ * unique_name/suffix guess cannot steal it; proven import/LSP edges survive. */
+TEST(ts_import_binding_blocks_weak_barrel_name_guess) {
+    CBMImport imports[] = {
+        {.local_name = "secret", .module_path = "./lib"},
+        {.local_name = "publicApi", .module_path = "./lib"},
+        {.local_name = "typeOnly", .module_path = "./lib",
+         .type_checking_only = true},
+        {.local_name = "reexportName", .module_path = "./lib",
+         .reexport = CBM_REEXPORT_NAMED},
+        {.local_name = "synthetic", .module_path = "./lib",
+         .local_name_synthesized = true},
+    };
+    CBMImportArray arr = {.items = imports, .count = 5, .cap = 5};
+    ASSERT_TRUE(cbm_js_ts_import_blocks_weak_call(
+        CBM_LANG_TYPESCRIPT, "secret", "unique_name", &arr));
+    ASSERT_TRUE(cbm_js_ts_import_blocks_weak_call(
+        CBM_LANG_JAVASCRIPT, "secret", "suffix_match", &arr));
+    ASSERT_TRUE(cbm_js_ts_import_blocks_weak_call(
+        CBM_LANG_TSX, "secret", "field_type_hint", &arr));
+    ASSERT_TRUE(cbm_js_ts_import_blocks_weak_call(
+        CBM_LANG_TYPESCRIPT, "secret", "fuzzy", &arr));
+    /* Only plain guesses are vetoed. */
+    ASSERT_FALSE(cbm_js_ts_import_blocks_weak_call(
+        CBM_LANG_TYPESCRIPT, "publicApi", "lsp_ts_import", &arr));
+    ASSERT_FALSE(cbm_js_ts_import_blocks_weak_call(
+        CBM_LANG_TYPESCRIPT, "publicApi", "import_map", &arr));
+    ASSERT_FALSE(cbm_js_ts_import_blocks_weak_call(
+        CBM_LANG_TYPESCRIPT, "publicApi", "same_module", &arr));
+    ASSERT_FALSE(cbm_js_ts_import_blocks_weak_call(
+        CBM_LANG_TYPESCRIPT, "secret", "service_pattern", &arr));
+    /* No imported runtime local binding = no scope-proof veto. */
+    ASSERT_FALSE(cbm_js_ts_import_blocks_weak_call(
+        CBM_LANG_TYPESCRIPT, "secret.apply", "unique_name", &arr));
+    ASSERT_FALSE(cbm_js_ts_import_blocks_weak_call(
+        CBM_LANG_PYTHON, "secret", "unique_name", &arr));
+    ASSERT_FALSE(cbm_js_ts_import_blocks_weak_call(
+        CBM_LANG_TYPESCRIPT, "typeOnly", "unique_name", &arr));
+    ASSERT_FALSE(cbm_js_ts_import_blocks_weak_call(
+        CBM_LANG_TYPESCRIPT, "reexportName", "unique_name", &arr));
+    ASSERT_FALSE(cbm_js_ts_import_blocks_weak_call(
+        CBM_LANG_TYPESCRIPT, "synthetic", "unique_name", &arr));
+    ASSERT_FALSE(cbm_js_ts_import_blocks_weak_call(
+        CBM_LANG_TYPESCRIPT, "unbound", "unique_name", &arr));
+    ASSERT_FALSE(cbm_js_ts_import_blocks_weak_call(
+        CBM_LANG_TYPESCRIPT, "secret", "unique_name", NULL));
+    PASS();
+}
+
 TEST(external_import_shadow_drops_package_bound_bare_call) {
     /* #1355: `import { eq, sql } from "drizzle-orm"` binds both names to a
      * package outside the indexed tree, so no import-map key exists for them and
@@ -4011,6 +4061,7 @@ SUITE(registry) {
     RUN_TEST(python_import_binding_contradicts_only_foreign_chains);
     RUN_TEST(python_external_base_contradicts_django_shapes);
     RUN_TEST(weak_call_guards_share_one_drop_list);
+    RUN_TEST(ts_import_binding_blocks_weak_barrel_name_guess);
     RUN_TEST(external_import_shadow_drops_package_bound_bare_call);
     RUN_TEST(external_import_shadow_keeps_everything_else);
     RUN_TEST(external_import_shadow_relative_binding_wins_the_tie);

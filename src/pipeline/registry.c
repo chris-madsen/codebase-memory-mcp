@@ -1091,6 +1091,28 @@ bool cbm_suppress_external_import_shadow(const char *callee_name, const char *st
     return external_binding;
 }
 
+/* A JS/TS lexical import binds the caller's bare identifier even when a
+ * barrel fails to expose the requested member. Falling back to a globally
+ * unique same-spelled project function then fabricates a CALLS edge. A proven
+ * lsp_* / import_map match is untouched; service/route emitters still run at
+ * the call sites, so this veto only applies to ordinary weak CALLS edges. */
+bool cbm_js_ts_import_blocks_weak_call(CBMLanguage lang, const char *callee_name,
+                                       const char *strategy,
+                                       const CBMImportArray *file_imports) {
+    if ((lang != CBM_LANG_JAVASCRIPT && lang != CBM_LANG_TYPESCRIPT &&
+         lang != CBM_LANG_TSX) || !callee_name || !callee_name[0] ||
+        !weak_short_name_strategy(strategy) || !file_imports ||
+        strchr(callee_name, '.') || strstr(callee_name, "::"))
+        return false;
+    for (int i = 0; i < file_imports->count; ++i) {
+        const CBMImport *imp = &file_imports->items[i];
+        if (cbm_import_binds_runtime_name(imp) && !imp->local_name_synthesized &&
+            imp->local_name && strcmp(imp->local_name, callee_name) == 0)
+            return true;
+    }
+    return false;
+}
+
 bool cbm_go_suppress_weak_method_match(bool is_go, bool is_method, const char *strategy,
                                        double confidence) {
     /* Go analog of the TS/JS guard above, same failure class: a selector call

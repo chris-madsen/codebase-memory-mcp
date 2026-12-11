@@ -512,6 +512,15 @@ bool cbm_suppress_external_import_shadow(const char *callee_name, const char *st
                                          const CBMHashTable *indexed_packages,
                                          const CBMHashTable *declared_packages);
 
+/* A bare JS/TS call bound by a real (possibly in-tree) import cannot name an
+ * arbitrary same-spelled project function merely because native barrel
+ * resolution failed to prove the imported export. Reject ONLY weak registry
+ * guesses; keep import-aware and LSP target proofs. Unlike the external-package
+ * guard above, this covers relative barrel and workspace paths too. */
+bool cbm_js_ts_import_blocks_weak_call(CBMLanguage lang, const char *callee_name,
+                                       const char *strategy,
+                                       const CBMImportArray *file_imports);
+
 /* Go analog of the TS/JS guard, same failure class: a selector call whose
  * receiver the Go LSP could not type must not be bound by a receiver-blind
  * short-name strategy. Drops suffix_match / fuzzy always, and unique_name only

@@ -1465,6 +1465,7 @@ static int resolve_single_call(cbm_pipeline_ctx_t *ctx, CBMCall *call, const CBM
         cbm_suppress_external_import_shadow(call->callee_name, res.strategy, imports, imp_keys,
                                             imp_count, cbm_pipeline_get_pkgmap(),
                                             cbm_pipeline_get_nsmap()) ||
+        cbm_js_ts_import_blocks_weak_call(lang, call->callee_name, res.strategy, imports) ||
         /* MUST match pass_parallel.c exactly. */
         (lang == CBM_LANG_PHP && cbm_suppress_weak_member_match(true, true, res.strategy) &&
          cbm_pipeline_lsp_index_php_receiver_unindexed(lsp_index, lsp_calls, call,
