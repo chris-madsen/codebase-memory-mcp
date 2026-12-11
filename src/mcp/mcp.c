@@ -659,7 +659,8 @@ static const tool_def_t TOOLS[] = {
      "\"description\":\"tree chooses smaller complete direct/grouped output; json uses stable "
      "grouped tables.\"},"
      "\"include_evidence\":{\"type\":\"boolean\",\"default\":false,"
-     "\"description\":\"Add resolver class and confidence.\"}},"
+     "\"description\":\"Add resolver class, confidence and one canonical shortest-path edge "
+     "(via_qn toward the root, edge_type, site_line if recorded). Not all paths.\"}},"
      "\"required\":[\"function_name\",\"project\"]}"},
 
     {"get_code_snippet",
@@ -9670,6 +9671,51 @@ static const cbm_edge_info_t *trace_predecessor_edge(const trace_edge_context_t 
     return best;
 }
 
+/* Evidence belongs to the selected edge, not to an arbitrary incident edge.
+ * The full traversal (not the page) owns endpoint identities. */
+static const char *trace_predecessor_qn(const trace_edge_context_t *ctx,
+                                       const cbm_edge_info_t *edge) {
+    if (!ctx || !ctx->full || !edge) {
+        return NULL;
+    }
+    int64_t id = ctx->inbound ? edge->target_id : edge->source_id;
+    for (int i = 0; i < ctx->root_count; i++) {
+        if (ctx->roots[i].id == id) {
+            return ctx->roots[i].qualified_name;
+        }
+    }
+    for (int i = 0; i < ctx->full->visited_count; i++) {
+        if (ctx->full->visited[i].node.id == id) {
+            return ctx->full->visited[i].node.qualified_name;
+        }
+    }
+    return NULL;
+}
+
+static int trace_edge_site_line(const cbm_edge_info_t *edge) {
+    if (!edge || !edge->properties_json) {
+        return 0;
+    }
+    yyjson_doc *doc = yyjson_read(edge->properties_json, strlen(edge->properties_json), 0);
+    yyjson_val *line = doc ? yyjson_obj_get(yyjson_doc_get_root(doc), "line") : NULL;
+    int64_t value = yyjson_is_int(line) ? yyjson_get_int(line) : 0;
+    yyjson_doc_free(doc);
+    return value > 0 && value <= INT_MAX ? (int)value : 0;
+}
+
+static void trace_edge_identity_tree(cbm_sb_t *sb, const trace_edge_context_t *ctx,
+                                     const cbm_edge_info_t *edge) {
+    const char *via = trace_predecessor_qn(ctx, edge);
+    cbm_tree_cell_str(sb, via ? via : "-", false);
+    cbm_tree_cell_str(sb, edge && edge->type ? edge->type : "-", false);
+    int line = trace_edge_site_line(edge);
+    if (line > 0) {
+        cbm_tree_cell_int(sb, line, false);
+    } else {
+        cbm_tree_cell_str(sb, "-", false);
+    }
+}
+
 /* Return the serialized argument-expression array from the selected canonical
  * predecessor edge. The returned slice is borrowed from properties_json. */
 static const char *trace_edge_args(const cbm_edge_info_t *edge, size_t *out_len) {
@@ -9796,7 +9842,7 @@ static void bfs_to_toon_table(cbm_sb_t *sb, const char *key, cbm_traverse_result
         }
         visible++;
     }
-    const char *cols[7] = {"qn", "hop"};
+    const char *cols[10] = {"qn", "hop"};
     int ncols = 2;
     if (risk_labels) {
         cols[ncols++] = "risk";
@@ -9811,6 +9857,11 @@ static void bfs_to_toon_table(cbm_sb_t *sb, const char *key, cbm_traverse_result
     }
     if (data_flow) {
         cols[ncols++] = "args";
+    }
+    if (include_evidence) {
+        cols[ncols++] = "via_qn";
+        cols[ncols++] = "edge_type";
+        cols[ncols++] = "site_line";
     }
     cbm_tree_table_header(sb, key, visible, cols, ncols);
     for (int i = 0; i < tr->visited_count; i++) {
@@ -9856,6 +9907,9 @@ static void bfs_to_toon_table(cbm_sb_t *sb, const char *key, cbm_traverse_result
             } else {
                 cbm_tree_cell_str(sb, "", false);
             }
+        }
+        if (include_evidence) {
+            trace_edge_identity_tree(sb, edge_ctx, predecessor);
         }
         cbm_tree_row_end(sb);
     }
@@ -10539,6 +10593,11 @@ static yyjson_mut_val *bfs_to_tree_json(yyjson_mut_doc *doc, cbm_traverse_result
     if (data_flow) {
         yyjson_mut_arr_add_str(doc, cols, "args");
     }
+    if (include_evidence) {
+        yyjson_mut_arr_add_str(doc, cols, "via_qn");
+        yyjson_mut_arr_add_str(doc, cols, "edge_type");
+        yyjson_mut_arr_add_str(doc, cols, "site_line");
+    }
     yyjson_mut_obj_add_val(doc, leg, "cols", cols);
     yyjson_mut_val *groups = yyjson_mut_arr(doc);
     yyjson_mut_val *cur_rows = NULL;
@@ -10610,6 +10669,25 @@ static yyjson_mut_val *bfs_to_tree_json(yyjson_mut_doc *doc, cbm_traverse_result
                 yyjson_mut_arr_add_str(doc, row, "");
             }
         }
+        if (include_evidence) {
+            const char *via = trace_predecessor_qn(edge_ctx, predecessor);
+            if (via) {
+                yyjson_mut_arr_add_strcpy(doc, row, via);
+            } else {
+                yyjson_mut_arr_add_null(doc, row);
+            }
+            if (predecessor && predecessor->type) {
+                yyjson_mut_arr_add_strcpy(doc, row, predecessor->type);
+            } else {
+                yyjson_mut_arr_add_null(doc, row);
+            }
+            int line = trace_edge_site_line(predecessor);
+            if (line > 0) {
+                yyjson_mut_arr_add_int(doc, row, line);
+            } else {
+                yyjson_mut_arr_add_null(doc, row);
+            }
+        }
         yyjson_mut_arr_add_val(cur_rows, row);
     }
     free(cur_group);
@@ -10649,7 +10727,7 @@ static void bfs_to_tree_table(cbm_sb_t *sb, const char *key, cbm_traverse_result
              "%s: %d  (rows: name hop%s%s; qn = group prefix empty ? "
              "name : prefix + \".\" + name; \"\" marks empty prefix)\n",
              key, visible, include_tests ? " test" : "",
-             include_evidence ? " strategy confidence" : "");
+             include_evidence ? " strategy confidence via_qn edge_type site_line" : "");
     cbm_sb_append(sb, buf);
     cbm_node_hop_t *ordered = visible > 0 ? malloc((size_t)visible * sizeof(*ordered)) : NULL;
     bool ordered_owned = ordered != NULL;
@@ -10709,6 +10787,9 @@ static void bfs_to_tree_table(cbm_sb_t *sb, const char *key, cbm_traverse_result
             cbm_tree_cell_str(sb, "-", false);
             cbm_tree_cell_str(sb, "-", false);
         }
+        if (include_evidence) {
+            trace_edge_identity_tree(sb, edge_ctx, predecessor);
+        }
         cbm_tree_row_end(sb);
     }
     free(cur_group);
@@ -10753,7 +10834,7 @@ static void trace_emit_omitted_optional_fields_tree(cbm_sb_t *sb, bool risk_labe
         used += (size_t)snprintf(names + used, sizeof(names) - used, "%sargs", used ? "," : "");
     }
     if (include_evidence) {
-        (void)snprintf(names + used, sizeof(names) - used, "%sstrategy,confidence",
+        (void)snprintf(names + used, sizeof(names) - used, "%sstrategy,confidence,via_qn,edge_type,site_line",
                        used ? "," : "");
     }
     cbm_tree_scalar_str(sb, "omitted_optional_fields", names);
@@ -10772,6 +10853,9 @@ static void trace_emit_omitted_optional_fields_json(yyjson_mut_doc *doc, yyjson_
     if (include_evidence) {
         yyjson_mut_arr_add_str(doc, names, "strategy");
         yyjson_mut_arr_add_str(doc, names, "confidence");
+        yyjson_mut_arr_add_str(doc, names, "via_qn");
+        yyjson_mut_arr_add_str(doc, names, "edge_type");
+        yyjson_mut_arr_add_str(doc, names, "site_line");
     }
     yyjson_mut_obj_add_val(doc, root, "omitted_optional_fields", names);
 }
@@ -11518,6 +11602,10 @@ render_trace_output:;
         bool render_risk = risk_labels && emit_optional_fields;
         bool render_data_flow = data_flow && emit_optional_fields;
         bool render_evidence = include_evidence && emit_optional_fields;
+        if (render_evidence) {
+            cbm_tree_scalar_str(&sb, "via_rule",
+                                "canonical edge: inbound row -> via_qn; outbound via_qn -> row; not all paths");
+        }
         bool flat_trace = render_risk || render_data_flow;
         if (do_outbound) {
             cbm_tree_scalar_int(&sb, "callees_total", out_total);
@@ -11609,6 +11697,10 @@ render_trace_output:;
             yyjson_mut_obj_add_str(doc, root, "mode", mode);
         }
         trace_recursion_json(doc, root, &recursion, trace_includes_calls);
+        if (include_evidence && emit_optional_fields) {
+            yyjson_mut_obj_add_str(doc, root, "via_rule",
+                                   "canonical edge: inbound row -> via_qn; outbound via_qn -> row; not all paths");
+        }
         if (do_outbound) {
             yyjson_mut_obj_add_int(doc, root, "callees_total", out_total);
             yyjson_mut_obj_add_str(doc, root, "callees_total_relation", out_relation);

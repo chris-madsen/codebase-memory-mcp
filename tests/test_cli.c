@@ -12739,6 +12739,12 @@ TEST(cli_generated_guidance_states_executable_call_forms) {
     ASSERT_NOT_NULL(strstr(docs[1], "only search for unknown names (one query per capability)"));
     ASSERT_NOT_NULL(strstr(docs[1], "not edge pairs"));
     ASSERT_NOT_NULL(strstr(docs[1], "Do not infer adjacency from hop levels"));
+    ASSERT_NOT_NULL(strstr(docs[1], "one recorded shortest-path edge per row"));
+    ASSERT_NOT_NULL(strstr(docs[1], "content_verified=true"));
+    ASSERT_NOT_NULL(strstr(docs[1], "the current generation and all required lines"));
+    ASSERT_NOT_NULL(strstr(docs[1], "do not fetch the same verified unchanged source again"));
+    ASSERT_NOT_NULL(strstr(docs[1], "Batch independent graph and source checks in one tool round"));
+    ASSERT_NOT_NULL(strstr(docs[1], "Keep all required coverage, freshness, pagination and negative-claim checks"));
     ASSERT_NOT_NULL(strstr(docs[1], "RETURN a.qualified_name, b.qualified_name"));
     ASSERT_NOT_NULL(strstr(docs[1], "RETURN b.qualified_name, c.qualified_name"));
     ASSERT_NOT_NULL(strstr(docs[1], "unaliased qualified_name projections"));
@@ -12771,21 +12777,26 @@ TEST(cli_codex_skill_migrates_every_released_legacy_payload) {
     cbm_cli_set_client_selection_for_testing("codex");
 
     size_t released_count = cbm_cli_released_skill_content_count();
-    bool migrated_all = released_count == 9U;
+    bool migrated_all = released_count == 10U;
     for (size_t i = 0U; migrated_all && i < released_count; i++) {
         const char *released = cbm_cli_released_skill_content_at(i);
         ASSERT_NOT_NULL(released);
-        if (i + 2U >= released_count) {
+        if (i + 3U >= released_count) {
             ASSERT_NOT_NULL(strstr(released, "pass its exact qualified names in symbols"));
         } else {
             ASSERT_NULL(strstr(released, "pass its exact qualified names in symbols"));
         }
-        if (i + 1U == released_count) {
+        if (i + 2U >= released_count) {
             ASSERT_NOT_NULL(strstr(released, "not edge pairs"));
         } else {
             ASSERT_NULL(strstr(released, "not edge pairs"));
         }
-        ASSERT_NULL(strstr(released, "If Hermes lists a deferred tool by exact name"));
+        if (i + 1U == released_count) {
+            ASSERT_NOT_NULL(strstr(released, "If Hermes lists a deferred tool by exact name"));
+        } else {
+            ASSERT_NULL(strstr(released, "If Hermes lists a deferred tool by exact name"));
+        }
+        ASSERT_NULL(strstr(released, "content_verified=true"));
         test_mkdirp(legacy_dir);
         if (!released || write_test_file(legacy_file, released) != 0) {
             migrated_all = false;
