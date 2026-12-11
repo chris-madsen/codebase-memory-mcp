@@ -653,7 +653,7 @@ static const tool_def_t TOOLS[] = {
      "\"include_evidence\":{\"type\":\"boolean\",\"default\":false,"
      "\"description\":\"One shortest-path edge per row (via_qn, edge_type, site_line/file/callee), confidence.\"},"
      "\"include_source\":{\"type\":\"boolean\",\"default\":false,"
-     "\"description\":\"Hash-verified resolved and unresolved outbound callsites; implies include_evidence.\"}}, "
+     "\"description\":\"Hash-verified callsites and small root body; implies include_evidence.\"}}, "
      "\"required\":[\"function_name\",\"project\"]}"},
 
     {"get_code_snippet",
@@ -663,15 +663,14 @@ static const tool_def_t TOOLS[] = {
      "\"type\":\"string\"},\"include_neighbors\":{"
      "\"type\":\"boolean\",\"default\":false},"
      "\"source_mode\":{\"type\":\"string\",\"enum\":[\"auto\",\"full\",\"outline\"],"
-     "\"default\":\"auto\",\"description\":\"auto outlines 200+ line containers; full: "
-     "source; "
-     "outline: members.\"},"
+     "\"default\":\"auto\",\"description\":\"auto outlines large containers unless start_line/max_lines set; "
+     "full: source; outline: members.\"},"
      "\"member_limit\":{\"type\":\"integer\",\"default\":50,\"minimum\":1,\"maximum\":500},"
      "\"member_offset\":{\"type\":\"integer\",\"default\":0,\"minimum\":0},"
      "\"start_line\":{\"type\":\"integer\",\"minimum\":1},"
      "\"max_lines\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":500},"
      "\"max_output_tokens\":{\"type\":\"integer\",\"minimum\":128,"
-     "\"maximum\":1000000,\"description\":\"auto/outline default 2500; "
+     "\"maximum\":1000000,\"description\":\"auto source 1200, outline 2500; "
      "4 UTF-8 bytes/token, whole lines; full uncapped unless set.\"},"
      "\"format\":{\"type\":\"string\",\"enum\":[\"tree\",\"json\"],\"default\":\"tree\"}},"
      "\"required\":[\"qualified_name\",\"project\"]}"},
@@ -739,7 +738,8 @@ static const tool_def_t TOOLS[] = {
      "\"path_filter\":{\"type\":\"string\",\"description\":\"Regex on repo-relative path.\"},"
      "\"mode\":{\"type\":\"string\","
      "\"enum\":[\"compact\",\"full\",\"files\",\"lines\"],\"default\":\"compact\",\"description\":\"lines: matches, raw_limit/raw_offset; full: bodies.\"},"
-     "\"context\":{\"type\":\"integer\",\"default\":0,\"minimum\":0,\"maximum\":200},"
+     "\"context\":{\"type\":\"integer\",\"default\":0,\"minimum\":0,\"maximum\":200,"
+     "\"description\":\"lines: verified source around each hit (up to 8 per side); other modes up to 200.\"},"
      "\"regex\":{\"type\":\"boolean\",\"description\":\"Lines default regex; others literal.\"},"
      "\"debug\":{\"type\":\"boolean\",\"default\":false,"
      "\"description\":\"Phase timings.\"},"
@@ -9893,7 +9893,8 @@ static int trace_edge_site_line(const cbm_edge_info_t *edge) {
 
 /* Hash and preview refer to the same captured bytes. Bound both IO and output. */
 enum { TRACE_SOURCE_FILES = 8, TRACE_SOURCE_ROWS = 24, TRACE_SOURCE_LINE = 240,
-       TRACE_SOURCE_BYTES = 512 * 1024, TRACE_SOURCE_SCAN = 64 };
+       TRACE_SOURCE_BYTES = 512 * 1024, TRACE_SOURCE_SCAN = 64,
+       TRACE_ROOT_LINES = 80, TRACE_ROOT_BYTES = 2400 };
 typedef struct {
     const char *path;
     cbm_sb_t bytes;
@@ -9908,6 +9909,7 @@ typedef struct {
     trace_source_row_t rows[TRACE_SOURCE_ROWS];
     int count;
     bool partial;
+    char root_source[TRACE_ROOT_BYTES + 1];
 } trace_sources_t;
 
 /* A coverage gap is a recorded source site, never a resolved CALLS edge.
@@ -9952,17 +9954,16 @@ static bool trace_source_line(const cbm_sb_t *bytes, int line, char *out) {
     return true;
 }
 
-static bool trace_source_capture_line(cbm_store_t *store, const char *project, const char *root,
+static cbm_sb_t *trace_source_capture(cbm_store_t *store, const char *project, const char *root,
                                       trace_source_file_t *files, int *file_count,
-                                      const char *path, int line, char *text) {
+                                      const char *path) {
     char rel[CBM_SZ_4K];
-    if (!path || line < 1 ||
-        coverage_normalize_rel(path, false, rel, sizeof(rel)) != COVERAGE_PATH_OK ||
-        strcmp(path, rel) != 0) return false;
+    if (!path || coverage_normalize_rel(path, false, rel, sizeof(rel)) != COVERAGE_PATH_OK ||
+        strcmp(path, rel) != 0) return NULL;
     int f = 0;
     while (f < *file_count && strcmp(path, files[f].path) != 0) f++;
     if (f == *file_count) {
-        if (*file_count == TRACE_SOURCE_FILES) return false;
+        if (*file_count == TRACE_SOURCE_FILES) return NULL;
         (*file_count)++;
         files[f].path = path;
         bool outside = false, verified = false, ok = false;
@@ -9971,7 +9972,37 @@ static bool trace_source_capture_line(cbm_store_t *store, const char *project, c
             &files[f].bytes, &ok, TRACE_SOURCE_BYTES);
         files[f].verified = ok && !outside && coverage_freshness_current(freshness, verified);
     }
-    return files[f].verified && trace_source_line(&files[f].bytes, line, text);
+    return files[f].verified ? &files[f].bytes : NULL;
+}
+
+static bool trace_source_capture_line(cbm_store_t *store, const char *project, const char *root,
+                                      trace_source_file_t *files, int *file_count,
+                                      const char *path, int line, char *text) {
+    if (line < 1) return false;
+    cbm_sb_t *bytes = trace_source_capture(store, project, root, files, file_count, path);
+    return bytes && trace_source_line(bytes, line, text);
+}
+
+/* Reject malformed/control bytes instead of labeling a lossy preview exact. */
+static bool verified_source_text(const char *text) {
+    if (!text) return false;
+    size_t len = strlen(text);
+    for (size_t i = 0; i < len;) {
+        uint32_t scalar = 0;
+        size_t width = doc_link_scalar((const unsigned char *)text + i, len - i, &scalar);
+        if (!width || (scalar < 0x20 && scalar != '\t' && scalar != '\n' && scalar != '\r') ||
+            scalar == 0x7f) return false;
+        i += width;
+    }
+    return true;
+}
+
+/* Count physical source lines without inventing a line after a trailing newline. */
+static int verified_source_line_count(const char *text) {
+    if (!text || !text[0]) return 0;
+    int n = 1;
+    for (const char *p = text; *p; p++) if (*p == '\n' && p[1]) n++;
+    return n;
 }
 
 static void trace_collect_sources(cbm_store_t *store, const char *project, const char *generation,
@@ -10035,12 +10066,30 @@ static void trace_collect_sources(cbm_store_t *store, const char *project, const
             result->count++;
         }
     }
+    /* Small root bodies avoid a separate snippet call. Capture after callsites,
+     * so the optional body never displaces a verified edge or gap. */
+    if (out_ctx->root_count == 1) {
+        const cbm_node_t *node = &out_ctx->roots[0];
+        if (node->project && strcmp(node->project, project) == 0 && node->start_line > 0 &&
+            node->end_line >= node->start_line && node->end_line - node->start_line < TRACE_ROOT_LINES) {
+            cbm_sb_t *bytes = trace_source_capture(store, project, proj.root_path, files, &file_count,
+                                                   node->file_path);
+            if (bytes && bytes->buf && !memchr(bytes->buf, '\0', bytes->len)) {
+                char *body = mcp_slice_lines(bytes, node->start_line, node->end_line);
+                if (body && strlen(body) <= TRACE_ROOT_BYTES && verified_source_text(body) &&
+                    verified_source_line_count(body) == node->end_line - node->start_line + 1)
+                    memcpy(result->root_source, body, strlen(body) + 1);
+                free(body);
+            }
+        }
+    }
     for (int i = 0; i < file_count; i++) cbm_sb_free(&files[i].bytes);
     cbm_project_free_fields(&proj);
     char current[96] = "";
     if (cbm_store_generation(store, current, sizeof(current)) != CBM_STORE_OK ||
         strcmp(current, generation) != 0) {
         result->count = 0;
+        result->root_source[0] = '\0';
         result->partial = true;
         if (gaps) {
             gaps->count = 0;
@@ -11444,9 +11493,7 @@ static void trace_coverage_match_site(trace_coverage_match_t *match, const char 
     int64_t raw_line = yyjson_is_int(line_val) ? yyjson_get_sint(line_val) : 0;
     bool valid_line = yyjson_is_int(line_val) && raw_line > 0 && raw_line <= INT_MAX;
     int line = valid_line ? (int)raw_line : 0;
-    /* An exact caller with impossible source coordinates is inconsistent
-     * metadata, not proof of no gaps. Keep the legacy non-preview contract,
-     * but never certify opt-in evidence for this damaged caller. */
+    /* Inconsistent coordinates cannot prove the absence of a source gap. */
     if (match->gaps && caller_node &&
         (!caller_node->file_path || strcmp(caller_node->file_path, rel_path) != 0 ||
          !valid_line || line < caller_node->start_line || line > caller_node->end_line)) {
@@ -12066,7 +12113,8 @@ static char *handle_trace_call_path(cbm_mcp_server_t *srv, const char *args) {
     const char *in_relation = unresolved_in ? "unknown" : (tr_in.truncated ? "gte" : "eq");
     trace_sources_t sources = {0};
     bool emit_sources = include_source;
-    bool emit_gaps = gap_evidence != NULL && gap_evidence->count > 0;
+    bool emit_root_source = include_source;
+    bool emit_gaps = gap_evidence && gap_evidence->count > 0;
     if (include_source) {
         trace_edge_context_t out_ctx = {
             .full = &tr_out, .roots = nodes, .root_count = node_count, .inbound = false};
@@ -12089,6 +12137,7 @@ render_trace_output:;
     bool edge_data_saturated = tr_out.edges_truncated || tr_in.edges_truncated;
     bool trace_truncated =
         more_rows || engine_saturated || edge_data_saturated || output_budget_hit;
+    bool recorded_rows_complete = !have_cursor && !more_rows && !engine_saturated;
     char next_tok[192] = "";
     /* Never mint a cursor under a "legacy" generation (no staleness
      * detection); the truncated flag + raise-limit hint still fire below. */
@@ -12212,6 +12261,15 @@ render_trace_output:;
                                            &in_edge_ctx);
             }
         }
+        if (include_evidence && emit_optional_fields) {
+            cbm_tree_scalar_int(&sb, "depth", depth);
+            cbm_tree_scalar_bool(&sb, "recorded_rows_complete", recorded_rows_complete);
+            if (!trace_truncated) cbm_tree_scalar_bool(&sb, "has_more", false);
+            if (recorded_rows_complete && (unresolved_out || unresolved_in))
+                cbm_tree_scalar_str(&sb, "coverage_note", "All recorded rows returned; unknown totals are source coverage gaps, not pagination. Verify gaps; repeating this trace cannot resolve them.");
+        }
+        if (emit_root_source && sources.root_source[0])
+            cbm_tree_scalar_str(&sb, "verified_root_source", sources.root_source);
         if (include_source) trace_sources_tree(&sb, &sources, emit_sources);
         if (gap_evidence) trace_gaps_tree(&sb, gap_evidence, emit_gaps);
         if (trace_truncated) {
@@ -12318,6 +12376,15 @@ render_trace_output:;
                                  data_flow && emit_optional_fields,
                                  include_evidence && emit_optional_fields, &in_edge_ctx));
         }
+        if (include_evidence && emit_optional_fields) {
+            yyjson_mut_obj_add_int(doc, root, "depth", depth);
+            yyjson_mut_obj_add_bool(doc, root, "recorded_rows_complete", recorded_rows_complete);
+            if (!trace_truncated) yyjson_mut_obj_add_bool(doc, root, "has_more", false);
+            if (recorded_rows_complete && (unresolved_out || unresolved_in))
+                yyjson_mut_obj_add_str(doc, root, "coverage_note", "All recorded rows returned; unknown totals are source coverage gaps, not pagination. Verify gaps; repeating this trace cannot resolve them.");
+        }
+        if (emit_root_source && sources.root_source[0])
+            yyjson_mut_obj_add_strcpy(doc, root, "verified_root_source", sources.root_source);
         if (include_source) trace_sources_json(doc, root, &sources, emit_sources);
         if (gap_evidence) trace_gaps_json(doc, root, gap_evidence, emit_gaps);
         if (trace_truncated) {
@@ -12360,13 +12427,17 @@ render_trace_output:;
      * the largest whole-row prefix. Cursor watermarks are recomputed on every
      * render, so `next` always follows the last row actually emitted. */
     if (json && strlen(json) > output_budget_bytes) {
+        /* Root source is purely optional: dropping it does not truncate graph rows. */
+        if (emit_root_source && sources.root_source[0]) {
+            emit_root_source = false;
+            goto render_trace_output;
+        }
         output_budget_hit = true;
         if (emit_sources) {
             emit_sources = false;
             goto render_trace_output;
         }
-        /* A gap identifies precisely the source the graph cannot explain.
-         * Drop redundant resolved previews before discarding gap evidence. */
+        /* Preserve gap evidence after dropping resolved previews. */
         if (emit_gaps) {
             emit_gaps = false;
             goto render_trace_output;
@@ -15671,18 +15742,26 @@ static char *build_snippet_response(cbm_mcp_server_t *srv, cbm_node_t *node,
     bool container =
         node->label && (strcmp(node->label, "File") == 0 || strcmp(node->label, "Module") == 0 ||
                         strcmp(node->label, "Class") == 0 || strcmp(node->label, "Interface") == 0);
-    bool outline =
-        explicit_outline || (!explicit_full && container && original_end - original_start >= 200);
+    int requested_start = cbm_mcp_get_int_arg(args, "start_line", 0);
+    int max_lines = cbm_mcp_get_int_arg(args, "max_lines", 0);
+    bool range_requested = requested_start != 0 || max_lines > 0;
+    bool outline = explicit_outline || (!explicit_full && !range_requested && container &&
+                                        original_end - original_start >= 200);
     free(source_mode);
 
-    int start = outline ? original_start : cbm_mcp_get_int_arg(args, "start_line", original_start);
+    int start = outline || requested_start == 0 ? original_start : requested_start;
     if (start < original_start || start > original_end) {
-        start = original_start;
+        char message[160];
+        snprintf(message, sizeof(message), "start_line outside indexed symbol range %d-%d; use its range or another symbol",
+                 original_start, original_end);
+        free(root_path);
+        return cbm_mcp_text_result(message, true);
     }
     int end = original_end;
-    int max_lines = cbm_mcp_get_int_arg(args, "max_lines", 0);
-    int max_output_tokens =
-        cbm_mcp_get_int_arg(args, "max_output_tokens", explicit_full ? 0 : 2500);
+    /* A targeted source read should not dump hundreds of irrelevant lines by default.
+     * Preserve the explicit full and outline contracts and exact continuation metadata. */
+    int max_output_tokens = cbm_mcp_get_int_arg(args, "max_output_tokens",
+                                                explicit_full ? 0 : outline ? 2500 : 1200);
     if (max_output_tokens < 0) {
         max_output_tokens = 0;
     } else if (max_output_tokens > 0 && max_output_tokens < 128) {
@@ -18921,12 +19000,56 @@ static char *search_code_scan_error(search_scratch_t *scratch, const char *outpu
     return cbm_mcp_text_result(message, true);
 }
 
+enum { SEARCH_LINE_CONTEXT_MAX = 8, SEARCH_LINE_CONTEXT_BYTES = 2048 };
+typedef struct {
+    char *text;
+    int start_line;
+    int end_line;
+} search_line_context_t;
+
+static void search_line_context_collect(cbm_store_t *store, const char *project, const char *root,
+                                        const grep_match_t *raw, int count, int radius,
+                                        search_line_context_t *contexts, char generation[96]) {
+    char current[96] = "";
+    if (!store || cbm_store_generation(store, generation, 96) != CBM_STORE_OK ||
+        !generation[0] || strcmp(generation, "legacy") == 0) { generation[0] = '\0'; return; }
+    trace_source_file_t files[TRACE_SOURCE_FILES] = {0};
+    int file_count = 0;
+    for (int i = 0; i < count; i++) {
+        const grep_match_t *r = &raw[i];
+        if (r->line < 1 || r->line > INT_MAX - radius || r->content_truncated) continue;
+        cbm_sb_t *bytes = trace_source_capture(store, project, root, files, &file_count, r->file);
+        if (!bytes || !bytes->buf || memchr(bytes->buf, '\0', bytes->len)) continue;
+        char *match = mcp_slice_lines(bytes, r->line, r->line);
+        if (!match) continue;
+        size_t len = strlen(match);
+        while (len && (match[len - 1] == '\n' || match[len - 1] == '\r')) match[--len] = '\0';
+        bool same = strcmp(match, r->content) == 0;
+        free(match);
+        if (!same) continue; /* scan bytes may have changed before the captured hash check */
+        int first = r->line > radius ? r->line - radius : 1;
+        char *text = mcp_slice_lines(bytes, first, r->line + radius);
+        int lines = verified_source_line_count(text);
+        if (!text || lines <= 0 || strlen(text) > SEARCH_LINE_CONTEXT_BYTES || !verified_source_text(text)) {
+            free(text);
+            continue;
+        }
+        contexts[i] = (search_line_context_t){.text = text, .start_line = first, .end_line = first + lines - 1};
+    }
+    for (int i = 0; i < file_count; i++) cbm_sb_free(&files[i].bytes);
+    if (cbm_store_generation(store, current, sizeof(current)) != CBM_STORE_OK || strcmp(current, generation) != 0) {
+        for (int i = 0; i < count; i++) { free(contexts[i].text); contexts[i].text = NULL; }
+        generation[0] = '\0';
+    }
+}
+
 /* The lines view preserves the raw preview continuation contract. Ordinary
  * complete lines need only file/line/content; clipped lines carry byte bounds
  * in a separate table so the common case stays compact. */
 static char *search_lines_payload(const grep_match_t *raw, int total, int start, int count,
                                   bool scoped, bool use_regex, bool regex_warning, bool budget_hit,
-                                  bool json_format) {
+                                  bool json_format, const search_line_context_t *contexts,
+                                  int radius, const char *context_generation) {
     yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
     if (!doc) return NULL;
     yyjson_mut_val *root = yyjson_mut_obj(doc);
@@ -18984,6 +19107,27 @@ static char *search_lines_payload(const grep_match_t *raw, int total, int start,
     }
     if (json_format) yyjson_mut_obj_add_val(doc, root, "rows", rows);
     if (clipped) yyjson_mut_obj_add_val(doc, root, "clipped_lines", clipped);
+    if (radius > 0) {
+        yyjson_mut_obj_add_int(doc, root, "context_radius", radius);
+        yyjson_mut_val *windows = yyjson_mut_arr(doc);
+        bool partial = false;
+        for (int i = 0; i < count; i++) {
+            const search_line_context_t *c = contexts ? &contexts[i] : NULL;
+            if (!c || !c->text) { partial = true; continue; }
+            yyjson_mut_val *v = yyjson_mut_obj(doc);
+            yyjson_mut_obj_add_int(doc, v, "row_offset", start + i);
+            yyjson_mut_obj_add_int(doc, v, "start_line", c->start_line);
+            yyjson_mut_obj_add_int(doc, v, "end_line", c->end_line);
+            yyjson_mut_obj_add_bool(doc, v, "content_verified", true);
+            yyjson_mut_obj_add_str(doc, v, "source", c->text);
+            yyjson_mut_arr_append(windows, v);
+        }
+        if (yyjson_mut_arr_size(windows)) {
+            yyjson_mut_obj_add_str(doc, root, "source_context_generation", context_generation);
+            yyjson_mut_obj_add_val(doc, root, "source_context", windows);
+        }
+        if (partial) yyjson_mut_obj_add_bool(doc, root, "source_context_partial", true);
+    }
     char *json = yy_doc_to_str(doc);
     yyjson_mut_doc_free(doc);
     if (!json || json_format) return json;
@@ -19469,12 +19613,22 @@ static char *handle_search_code(cbm_mcp_server_t *srv, const char *args) {
         free(format);
         int start = raw_offset < raw_count ? raw_offset : raw_count;
         int count = raw_stored_count;
+        int radius = context_lines > SEARCH_LINE_CONTEXT_MAX ? SEARCH_LINE_CONTEXT_MAX : context_lines;
+        search_line_context_t *contexts = radius && count ? calloc((size_t)count, sizeof(*contexts)) : NULL;
+        char context_generation[96] = "";
+        if (contexts) search_line_context_collect(store, project, root_path, raw, count, radius, contexts, context_generation);
         char *payload = search_lines_payload(raw, raw_count, start, count, scoped, use_regex,
-                                            pat_has_regex_syntax && !use_regex, false, json_format);
+                                            pat_has_regex_syntax && !use_regex, false, json_format,
+                                            contexts, radius, context_generation);
         while (payload && strlen(payload) > byte_budget && count > 0) {
             free(payload);
             payload = search_lines_payload(raw, raw_count, start, --count, scoped, use_regex,
-                                           pat_has_regex_syntax && !use_regex, true, json_format);
+                                           pat_has_regex_syntax && !use_regex, true, json_format,
+                                           contexts, radius, context_generation);
+        }
+        if (contexts) {
+            for (int i = 0; i < raw_stored_count; i++) free(contexts[i].text);
+            free(contexts);
         }
         bool over = payload && strlen(payload) > byte_budget;
         char *result = cbm_mcp_text_result(over ? "Raise max_output_tokens to retrieve matching lines."

@@ -3769,6 +3769,43 @@ TEST(tool_get_code_snippet_clips_whole_file_node) {
     free(inner);
     free(resp);
 
+    /* A requested source range must not silently become a container outline. */
+    resp = cbm_mcp_handle_tool(srv, "get_code_snippet",
+        "{\"project\":\"test-project\",\"qualified_name\":\"test-project.big\","
+        "\"start_line\":901,\"max_lines\":5,\"format\":\"json\"}");
+    inner = extract_text_content(resp);
+    ASSERT_NOT_NULL(inner);
+    ASSERT_NOT_NULL(strstr(inner, "\"start_line\":901"));
+    ASSERT_NOT_NULL(strstr(inner, "\"end_line\":905"));
+    ASSERT_NOT_NULL(strstr(inner, "\"next_start_line\":906"));
+    ASSERT_NOT_NULL(strstr(inner, "line_0900"));
+    ASSERT_NULL(strstr(inner, "line_0905"));
+    ASSERT_NULL(strstr(inner, "line_0000"));
+    free(inner); free(resp);
+
+    resp = cbm_mcp_handle_tool(srv, "get_code_snippet",
+        "{\"project\":\"test-project\",\"qualified_name\":\"test-project.big\","
+        "\"start_line\":2001,\"max_lines\":5}");
+    inner = extract_text_content(resp);
+    ASSERT_NOT_NULL(inner);
+    ASSERT_NOT_NULL(strstr(inner, "outside indexed symbol range 1-2000"));
+    ASSERT_NULL(strstr(inner, "line_0000"));
+    free(inner); free(resp);
+
+    cbm_node_t fn = mod;
+    fn.name = "long_function"; fn.label = "Function";
+    fn.qualified_name = "test-project.long_function";
+    ASSERT_GT(cbm_store_upsert_node(st, &fn), 0);
+    resp = cbm_mcp_handle_tool(srv, "get_code_snippet",
+        "{\"project\":\"test-project\",\"qualified_name\":\"test-project.long_function\",\"format\":\"json\"}");
+    inner = extract_text_content(resp);
+    ASSERT_NOT_NULL(inner);
+    ASSERT_TRUE(strlen(inner) <= 4800U);
+    ASSERT_NOT_NULL(strstr(inner, "\"next_start_line\":"));
+    ASSERT_NOT_NULL(strstr(inner, "\"original_end_line\":2000"));
+    ASSERT_NOT_NULL(strstr(inner, "line_0000"));
+    free(inner); free(resp);
+
     /* Explicit full is the compatibility/detail opt-in: without an explicit
      * token or line budget it reaches the established 500-line safety ceiling,
      * rather than inheriting auto mode's lean 2.5k-token estimate. */
@@ -11037,6 +11074,7 @@ TEST(tool_trace_path_verified_callsite_source) {
     char *resp = cbm_mcp_handle_tool(srv, "trace_path", plain_args);
     char *inner = extract_text_content(resp);
     ASSERT_NULL(strstr(inner, "verified_callsites"));
+    ASSERT_NULL(strstr(inner, "verified_root_source"));
     free(inner); free(resp);
     for (int valid = 1; valid >= 0; valid--) {
         ASSERT_EQ(record_main_go_hash(st, tmp, valid != 0, true), CBM_STORE_OK);
@@ -11047,14 +11085,20 @@ TEST(tool_trace_path_verified_callsite_source) {
         ASSERT_NOT_NULL(doc);
         yyjson_val *root = yyjson_doc_get_root(doc);
         yyjson_val *sites = yyjson_obj_get(root, "verified_callsites");
+        ASSERT_TRUE(yyjson_is_true(yyjson_obj_get(root, "recorded_rows_complete")));
+        ASSERT_TRUE(yyjson_is_false(yyjson_obj_get(root, "has_more")));
+        ASSERT_EQ(yyjson_get_int(yyjson_obj_get(root, "depth")), 3);
         if (valid) {
             ASSERT_EQ(yyjson_arr_size(sites), 1U);
+            ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(root, "verified_root_source")),
+                          "func Caller() { Target() }\n");
             yyjson_val *site = yyjson_arr_get(sites, 0);
             ASSERT_EQ(yyjson_get_int(yyjson_obj_get(site, "line")), 2);
             ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(site, "source")), "func Caller() { Target() }");
             ASSERT_NULL(yyjson_obj_get(root, "callsite_source_partial"));
         } else {
             ASSERT_NULL(sites);
+            ASSERT_NULL(yyjson_obj_get(root, "verified_root_source"));
             ASSERT_TRUE(yyjson_is_true(yyjson_obj_get(root, "callsite_source_partial")));
         }
         yyjson_doc_free(doc); free(inner); free(resp);
@@ -16754,6 +16798,39 @@ TEST(search_code_lines_includes_classified_hits_and_pages) {
     ASSERT_NOT_NULL(strstr(inner, "\"total\":0"));
     ASSERT_NOT_NULL(strstr(inner, "\"warning\":"));
     free(inner); free(response);
+    /* Context is opt-in, bounded, and from the same verified file bytes. A stale
+     * index may still have raw live matches but cannot certify their context. */
+    for (int fresh = 1; fresh >= 0; fresh--) {
+        ASSERT_EQ(record_main_go_hash(cbm_mcp_server_store(srv), tmp, fresh != 0, true), CBM_STORE_OK);
+        response = cbm_mcp_handle_tool(srv, "search_code",
+            "{\"project\":\"test-project\",\"pattern\":\"HandleRequest|ProcessOrder\","
+            "\"mode\":\"lines\",\"context\":2,\"raw_limit\":1,\"format\":\"json\"}");
+        inner = extract_text_content(response);
+        ASSERT_NOT_NULL(inner);
+        yyjson_doc *doc = yyjson_read(inner, strlen(inner), 0);
+        ASSERT_NOT_NULL(doc);
+        yyjson_val *root = yyjson_doc_get_root(doc);
+        ASSERT_EQ(yyjson_get_int(yyjson_obj_get(root, "total")), 2);
+        ASSERT_EQ(yyjson_get_int(yyjson_obj_get(root, "context_radius")), 2);
+        ASSERT_EQ(yyjson_get_int(yyjson_obj_get(root, "next_offset")), 1);
+        yyjson_val *windows = yyjson_obj_get(root, "source_context");
+        if (fresh) {
+            ASSERT_EQ(yyjson_arr_size(windows), 1U);
+            ASSERT_NOT_NULL(yyjson_get_str(yyjson_obj_get(root, "source_context_generation")));
+            yyjson_val *w = yyjson_arr_get(windows, 0);
+            ASSERT_EQ(yyjson_get_int(yyjson_obj_get(w, "row_offset")), 0);
+            ASSERT_EQ(yyjson_get_int(yyjson_obj_get(w, "start_line")), 1);
+            ASSERT_EQ(yyjson_get_int(yyjson_obj_get(w, "end_line")), 5);
+            ASSERT_TRUE(yyjson_is_true(yyjson_obj_get(w, "content_verified")));
+            ASSERT_NOT_NULL(strstr(yyjson_get_str(yyjson_obj_get(w, "source")), "package main\n\nfunc HandleRequest"));
+            ASSERT_NULL(yyjson_obj_get(root, "source_context_partial"));
+        } else {
+            ASSERT_NULL(windows);
+            ASSERT_NULL(yyjson_obj_get(root, "source_context_generation"));
+            ASSERT_TRUE(yyjson_is_true(yyjson_obj_get(root, "source_context_partial")));
+        }
+        yyjson_doc_free(doc); free(inner); free(response);
+    }
     cbm_mcp_server_free(srv);
     cleanup_snippet_dir(tmp);
     PASS();
