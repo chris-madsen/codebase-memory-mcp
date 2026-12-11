@@ -1795,6 +1795,18 @@ static char *ha_lifecycle_json_from_root(cbm_mcp_server_t *srv, yyjson_val *root
         "Never guess paths or construct QNs from paths; inbound row calls via_qn, outbound via_qn calls row. Cite actual edges at each requested depth with site_file:site_line. "
         "Coverage when required (edge claims, complete/negative scope, uncertain evidence): check_index_coverage once; exact QNs in symbols for root and nodes whose next hops are claimed, all evidence paths and relevant scopes. "
         "Omit symbols for full-file diagnostics. Clean is not proof of completeness; verify missed ranges, qualify gaps, follow pages.";
+    /* Hermes loads the stock skill natively. Keep turn context focused on
+     * project identity and dispatch; retain a short safety fallback even
+     * when the skill was not preloaded. Other dialects are unchanged. */
+    if (dialect == HA_DIALECT_HERMES) {
+        guidance = "Use the codebase-memory skill. Call visible functions directly; "
+                   "only deferred catalog entries need the bridge. "
+                   "Definitions: search_graph; calls: trace_path(include_source=true). "
+                   "Batch independent checks, context=0 for broad searches; reuse verified source. "
+                   "Never guess paths/QNs. Verify material claims and coverage; "
+                   "cite actual edges with site_file:site_line; clean coverage is not proof of completeness. "
+                   "Qualify gaps and follow continuation pages.";
+    }
     if (project && !drop_ancestor) {
         char safe_project[HA_METADATA_CAP];
         ha_sanitize_metadata(project, safe_project, sizeof(safe_project));

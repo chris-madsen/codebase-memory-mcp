@@ -12737,29 +12737,31 @@ TEST(cli_generated_guidance_states_executable_call_forms) {
     /* The installed skill is repeated in Hermes' ephemeral system prompt.
      * Budget bytes, and keep the native bridge recipe executable without
      * needless describe/search rounds when the model already knows the args. */
-    ASSERT_LT(strlen(skill), 6000U);
-    ASSERT_NULL(strstr(skill, "mcp__codebase_memory_mcp__trace_path"));
+    ASSERT_LT(strlen(skill), 4000U);
+    ASSERT_NULL(strstr(skill, "mcp__codebase_memory_mcp__"));
+    ASSERT_NULL(strstr(skill, "\"calls\":"));
     const char *required[] = {
-        "shorthand", "\"function_name\":\"N\"", "\"include_source\":true",
-        "\"mode\":\"lines\"", "\"regex\":true", "\"symbols\":[\"Q\"]",
-        "\"calls\":[{\"name\":\"mcp__codebase_memory_mcp__list_projects\",\"arguments\":",
-        "NEVER send a directly-listed tool", "context=0 for broad searches",
-        "Named definitions/API: batch exact names via search_graph",
-        "verify declaration kinds with targeted snippets", "For call chains, first round:",
-        "Stop positive lookup when verified",
-        "Inbound: row CALLS via_qn; outbound: via_qn CALLS row",
-        "One local invocation per bridge call", "For unknown arguments batch tool_describe",
-        "only search for unknown names (one query per capability)",
-        "not edge pairs", "do not infer adjacency from hop levels",
-        "one recorded shortest-path edge per row", "content_verified=true",
-        "current generation", "read only missing lines", "max_lines=80", "site_file:site_line",
-        "Never build QNs from paths", "verified_root_source", "recorded_rows_complete=true", "context=4",
-        "batch independent source checks", "Keep all required coverage, freshness, pagination and negative-claim checks",
+        "visible tool list by their exact exposed name, directly",
+        "only deferred catalog entries need the bridge", "One local invocation per bridge call",
+        "Definitions/kinds/QNs", "search_graph(name_pattern=\"^(A|B)$\")",
+        "stop positive lookup when verified", "Do not trace calls for a definition-only task",
+        "trace_path(include_source=true", "context=0 for broad searches",
+        "no search_graph for that root unless ambiguous", "batch independent source checks",
+        "exact QNs of root and nodes whose next hops are claimed",
+        "Never build QNs from paths", "symbols alone cover definition files only",
+        "diagnostics=summary for broad file checks", "omit symbols for full-file diagnostics",
+        "context=4", "path_filter is repo-relative regex; file_pattern is glob",
+        "content_verified=true", "current generation", "read only missing lines",
+        "max_lines=80", "verified_root_source", "verified_callsites", "source_context_rule",
+        "recorded_rows_complete=true", "unknown totals are not zero",
+        "Clean coverage never proves completeness", "not edge pairs",
+        "do not infer adjacency from hop levels", "one recorded shortest-path edge per row",
+        "Inbound: row CALLS via_qn; outbound: via_qn CALLS row", "site_file:site_line",
+        "site_callee alias is not a hop", "unresolved_outbound_callsites are source gaps",
         "RETURN a.qualified_name, b.qualified_name", "RETURN b.qualified_name, c.qualified_name",
         "unaliased qualified_name projections", "The prefix alone may identify a different container",
-        "set regex=true for regex", "Use diagnostics=summary for broad file checks",
-        "do not run graph searches that cannot answer the question",
-        "Clean coverage never proves completeness", "unknown totals are not zero",
+        "set regex=true for regex", "Zero selected files is not negative evidence",
+        "Answer when evidence suffices", "never claim inherited tools",
     };
     for (size_t i = 0; i < sizeof(required) / sizeof(required[0]); i++) {
         ASSERT_NOT_NULL(strstr(skill, required[i]));
@@ -12793,7 +12795,7 @@ TEST(cli_codex_skill_migrates_every_released_legacy_payload) {
     cbm_cli_set_client_selection_for_testing("codex");
 
     size_t released_count = cbm_cli_released_skill_content_count();
-    bool migrated_all = released_count == 22U;
+    bool migrated_all = released_count == 23U;
     for (size_t i = 0U; migrated_all && i < released_count; i++) {
         const char *released = cbm_cli_released_skill_content_at(i);
         ASSERT_NOT_NULL(released);
@@ -16893,25 +16895,17 @@ TEST(cli_hook_augment_hermes_dialect_contract) {
     ASSERT(root && yyjson_is_obj(root));
     yyjson_val *context = yyjson_obj_get(root, "context");
     ASSERT(context && yyjson_is_str(context));
-    ASSERT(strstr(yyjson_get_str(context), "search_graph") != NULL);
-    ASSERT(strstr(yyjson_get_str(context), "exact QNs in symbols") != NULL);
-    ASSERT(strstr(yyjson_get_str(context), "Omit symbols for full-file diagnostics") != NULL);
-    ASSERT(strstr(yyjson_get_str(context), "relevant scopes") != NULL);
-    ASSERT(strstr(yyjson_get_str(context), "not proof of completeness") != NULL);
-    ASSERT(strstr(yyjson_get_str(context), "trace_path for calls") != NULL);
-    ASSERT(strstr(yyjson_get_str(context), "Named definitions/API: batch exact names via search_graph") != NULL);
-    ASSERT(strstr(yyjson_get_str(context), "For call chains, first round batch trace") != NULL);
-    ASSERT(strstr(yyjson_get_str(context), "not secondary hypotheses") != NULL);
-    ASSERT(strstr(yyjson_get_str(context), "site_callee may be an alias of the canonical target") != NULL);
-    ASSERT(strstr(yyjson_get_str(context), "actual edges at each requested depth") != NULL);
-    ASSERT(strstr(yyjson_get_str(context), "max_lines=80") != NULL);
-    ASSERT(strstr(yyjson_get_str(context), "site_file:site_line") != NULL);
-    ASSERT(strstr(yyjson_get_str(context), "recorded_rows_complete=true") != NULL);
-    ASSERT(strstr(yyjson_get_str(context), "verified_root_source") != NULL);
-    ASSERT(strstr(yyjson_get_str(context), "tool_call only for names in the deferred catalog") != NULL);
-    ASSERT(strstr(yyjson_get_str(context), "No search_graph for that root unless ambiguous") != NULL);
-    ASSERT(strstr(yyjson_get_str(context), "nodes whose next hops are claimed") != NULL);
-    ASSERT(strstr(yyjson_get_str(context), "not a hop") != NULL);
+    const char *text = yyjson_get_str(context);
+    ASSERT_LT(strlen(text), 900U);
+    ASSERT_NOT_NULL(strstr(text, "Use the codebase-memory skill"));
+    ASSERT_NOT_NULL(strstr(text, "Call visible functions directly"));
+    ASSERT_NOT_NULL(strstr(text, "only deferred catalog entries need the bridge"));
+    ASSERT_NOT_NULL(strstr(text, "Definitions: search_graph; calls: trace_path(include_source=true)"));
+    ASSERT_NOT_NULL(strstr(text, "context=0 for broad searches"));
+    ASSERT_NOT_NULL(strstr(text, "Never guess paths/QNs"));
+    ASSERT_NOT_NULL(strstr(text, "site_file:site_line"));
+    ASSERT_NOT_NULL(strstr(text, "not proof of completeness"));
+    ASSERT_NOT_NULL(strstr(text, "Qualify gaps and follow continuation pages"));
     ASSERT_EQ(yyjson_obj_size(root), 1U);
     ASSERT_NULL(yyjson_obj_get(root, "additionalContext"));
     ASSERT_NULL(yyjson_obj_get(root, "hookSpecificOutput"));
