@@ -1785,13 +1785,10 @@ static char *ha_lifecycle_json_from_root(cbm_mcp_server_t *srv, yyjson_val *root
                                : "";
     const char *guidance =
         "Router: scout=Tier 1 quick, verify=Tier 2 verification, auditor=Tier 3 full graph verification. "
-        "Coverage: call check_index_coverage for all graph evidence paths; for symbol traces pass "
-        "exact full QNs in symbols. Use diagnostics=summary for paths and symbols; none/full for missing site details. Symbols alone check definition files. "
-        "Omit symbols for full-file diagnostics; add relevant scopes for negative or "
-        "exhaustive claims. Read/grep missed ranges or scope and qualify incomplete results; clean "
-        "is not proof of completeness. Use search_graph for symbols, trace_path for calls, "
-        "get_code_snippet for targeted source; trace only requested roots, verify neighbor edges narrowly; query_graph/get_architecture for structure; "
-        "grep, glob, file reads for literals, configs, non-code and verification.";
+        "Use search_graph for symbols, trace_path for calls, source read/grep for verification. "
+        "Coverage: check_index_coverage once for material graph evidence (exact symbols, paths; "
+        "scopes for negative/exhaustive claims). Verify relevant missed ranges; qualify gaps. "
+        "Reuse verified source and generation; batch independent checks.";
     if (project && !drop_ancestor) {
         char safe_project[HA_METADATA_CAP];
         ha_sanitize_metadata(project, safe_project, sizeof(safe_project));
