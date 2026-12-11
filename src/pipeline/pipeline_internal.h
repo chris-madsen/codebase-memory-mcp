@@ -736,6 +736,14 @@ void cbm_pipeline_spill_close(cbm_pipeline_ctx_t *ctx);
 const cbm_gbuf_node_t *cbm_pipeline_file_node(const cbm_gbuf_t *gbuf, const char *project,
                                               const char *rel);
 
+/* Only if an already-resolved IMPORTS edge names the same lexical identifier
+ * and directly targets the parser-proven exported definition's file. Allows
+ * a strictly evidenced fallback, never an unrelated project-wide guess. */
+bool cbm_pxc_direct_named_import_proven(const cbm_gbuf_t *gbuf, const char *project,
+                                        const char *rel, const char *local_name,
+                                        const CBMImportArray *bindings,
+                                        const char *candidate_qn);
+
 /* Transcode an ObjectScript Studio Export XML file and compose every generated
  * UDL class into one cacheable result. The returned result owns all child
  * extraction arenas and is released with the ordinary cbm_free_result(). */
@@ -1923,7 +1931,8 @@ int cbm_pipeline_build_fresh_semantic_manifest(cbm_pipeline_t *p, const char *pr
 /* v29: route/tRPC migration (#17); v30: shared keyword route resolution. */
 /* v31: resolve nested JS/TS doc-links using canonical callable occurrences. */
 /* v32: reconstruct proven CommonJS process SPAWNS edges from lexical imports. */
-enum { CBM_SEMANTIC_INDEX_VERSION = 32 };
+/* v33: resolve native TS barrel re-exports and reject unresolved workspace imports. */
+enum { CBM_SEMANTIC_INDEX_VERSION = 33 };
 
 typedef struct {
     cbm_gbuf_t *gbuf;
