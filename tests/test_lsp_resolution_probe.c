@@ -1436,6 +1436,32 @@ TEST(lrp_ts_barrel_local_export_clause_and_default_exclusion) {
     PASS();
 }
 
+/* A lexical import alias is NOT evidence that the module exports the
+ * aliased local spelling. The source exports bar but not absent: importing
+ * absent as bar must not let registry unique_name hit impl.bar. */
+TEST(lrp_ts_barrel_wrong_imported_member_cannot_bind_alias_namesake) {
+    static const LRP_File f[] = {
+        {"src/lib/impl.ts",
+         "export function bar(): number { return 9; }\n"
+         "export function publicApi(): number { return 3; }\n"},
+        {"src/lib/index.ts", "export * from './impl';\n"},
+        {"src/app.ts",
+         "import { absent as bar, publicApi as goodAlias } from './lib';\n"
+         "export function run(): number { return bar() + goodAlias(); }\n"},
+    };
+    LRP_Proj lp;
+    cbm_store_t *store = lrp_index(&lp, f, (int)(sizeof(f) / sizeof(f[0])));
+    ASSERT_NOT_NULL(store);
+    int alias_decoy = lrp_exact_edge_by_qn_suffix(
+        store, lp.project, "CALLS", "app.run", "impl.bar");
+    int proven = lrp_exact_edge_by_qn_suffix(
+        store, lp.project, "CALLS", "app.run", "impl.publicApi");
+    lrp_cleanup(&lp, store);
+    ASSERT_EQ(alias_decoy, 0);
+    ASSERT_EQ(proven, 1);
+    PASS();
+}
+
 /* One barrel re-exports the same module twice: `export *` and a renamed
  * `export { innerFn as renamedFn }`. The walk searches impl for renamedFn
  * through the star edge first; it must still search impl for innerFn
@@ -2412,6 +2438,7 @@ SUITE(lsp_resolution_probe) {
     RUN_TEST(lrp_ts_barrel_star_and_renamed_same_module);
     RUN_TEST(lrp_ts_barrel_star_does_not_expose_private_definition);
     RUN_TEST(lrp_ts_barrel_local_export_clause_and_default_exclusion);
+    RUN_TEST(lrp_ts_barrel_wrong_imported_member_cannot_bind_alias_namesake);
     RUN_TEST(lrp_ts_barrel_alias_binds_member_not_alias);
     RUN_TEST(lrp_ts_barrel_long_star_chain_binds_definition);
     RUN_TEST(lrp_ts_reexport_binds_no_local_name);
