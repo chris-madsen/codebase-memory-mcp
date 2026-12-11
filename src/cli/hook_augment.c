@@ -1803,7 +1803,7 @@ static char *ha_lifecycle_json_from_root(cbm_mcp_server_t *srv, yyjson_val *root
                    "only deferred catalog entries need the bridge. "
                    "Definitions: search_graph; calls: trace_path(include_source=true). "
                    "Batch independent checks, context=0 for broad searches; reuse verified source. "
-                   "Never guess paths/QNs. Verify material claims and coverage; "
+                   "Never guess paths/QNs. Verify material claims; coverage for edges, absence, completeness or uncertainty, not verified positives; "
                    "cite actual edges with site_file:site_line; clean coverage is not proof of completeness. "
                    "Qualify gaps and follow continuation pages.";
     }
