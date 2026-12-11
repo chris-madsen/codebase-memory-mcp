@@ -10877,6 +10877,73 @@ TEST(tool_trace_path_unreadable_confidence_reports_not_recorded) {
  * internal strategy name. Fails without the production change in both
  * directions — no columns at all before, and "lsp_trait_dispatch" would leak
  * verbatim if the classifier were bypassed. */
+TEST(tool_trace_path_verified_callsite_source) {
+    char tmp[256];
+    cbm_mcp_server_t *srv = setup_snippet_server(tmp, sizeof(tmp));
+    ASSERT_NOT_NULL(srv);
+    cbm_store_t *st = cbm_mcp_server_store(srv);
+    const char *project = "test-project";
+    char path[512];
+    snprintf(path, sizeof(path), "%s/project/main.go", tmp);
+    FILE *fp = fopen(path, "w");
+    ASSERT_NOT_NULL(fp);
+    fputs("package main\nfunc Caller() { Target() }\nfunc Target() {}\n", fp);
+    fclose(fp);
+    cbm_node_t caller = {.project = project, .label = "Function", .name = "Caller",
+                         .qualified_name = "test-project.Caller", .file_path = "main.go",
+                         .start_line = 2, .end_line = 2};
+    cbm_node_t target = {.project = project, .label = "Function", .name = "Target",
+                         .qualified_name = "test-project.Target", .file_path = "main.go",
+                         .start_line = 3, .end_line = 3};
+    int64_t a = cbm_store_upsert_node(st, &caller), b = cbm_store_upsert_node(st, &target);
+    ASSERT_GT(a, 0);
+    ASSERT_GT(b, 0);
+    cbm_edge_t edge = {.project = project, .source_id = a, .target_id = b, .type = "CALLS",
+                       .properties_json = "{\"callee\":\"Target\",\"line\":2}"};
+    ASSERT_GT(cbm_store_insert_edge(st, &edge), 0);
+    const char *plain_args = "{\"project\":\"test-project\",\"function_name\":\"Caller\","
+                             "\"direction\":\"outbound\",\"format\":\"json\"}";
+    const char *args = "{\"project\":\"test-project\",\"function_name\":\"Caller\","
+                       "\"direction\":\"outbound\",\"format\":\"json\",\"include_source\":true}";
+    ASSERT_EQ(record_main_go_hash(st, tmp, true, true), CBM_STORE_OK);
+    char *resp = cbm_mcp_handle_tool(srv, "trace_path", plain_args);
+    char *inner = extract_text_content(resp);
+    ASSERT_NULL(strstr(inner, "verified_callsites"));
+    free(inner); free(resp);
+    for (int valid = 1; valid >= 0; valid--) {
+        ASSERT_EQ(record_main_go_hash(st, tmp, valid != 0, true), CBM_STORE_OK);
+        resp = cbm_mcp_handle_tool(srv, "trace_path", args);
+        inner = extract_text_content(resp);
+        ASSERT_NOT_NULL(inner);
+        yyjson_doc *doc = yyjson_read(inner, strlen(inner), 0);
+        ASSERT_NOT_NULL(doc);
+        yyjson_val *root = yyjson_doc_get_root(doc);
+        yyjson_val *sites = yyjson_obj_get(root, "verified_callsites");
+        if (valid) {
+            ASSERT_EQ(yyjson_arr_size(sites), 1U);
+            yyjson_val *site = yyjson_arr_get(sites, 0);
+            ASSERT_EQ(yyjson_get_int(yyjson_obj_get(site, "line")), 2);
+            ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(site, "source")), "func Caller() { Target() }");
+            ASSERT_NULL(yyjson_obj_get(root, "callsite_source_partial"));
+        } else {
+            ASSERT_NULL(sites);
+            ASSERT_TRUE(yyjson_is_true(yyjson_obj_get(root, "callsite_source_partial")));
+        }
+        yyjson_doc_free(doc); free(inner); free(resp);
+    }
+    ASSERT_EQ(record_main_go_hash(st, tmp, true, false), CBM_STORE_OK);
+    resp = cbm_mcp_handle_tool(srv, "trace_path",
+        "{\"project\":\"test-project\",\"function_name\":\"Target\",\"direction\":\"inbound\","
+        "\"include_source\":true}");
+    inner = extract_text_content(resp);
+    ASSERT_NOT_NULL(strstr(inner, "verified_callsites"));
+    ASSERT_NOT_NULL(strstr(inner, "func Caller() { Target() }"));
+    free(inner); free(resp);
+    cbm_mcp_server_free(srv);
+    cleanup_snippet_dir(tmp);
+    PASS();
+}
+
 TEST(tool_trace_path_evidence_is_opt_in_and_class_mapped) {
     cbm_mcp_server_t *srv = cbm_mcp_server_new(NULL);
     cbm_store_t *st = cbm_mcp_server_store(srv);
@@ -29539,6 +29606,7 @@ SUITE(mcp) {
     RUN_TEST(tool_trace_call_path_prefers_definition);
     RUN_TEST(tool_trace_call_path_qn_fallback_frees_name_miss);
     RUN_TEST(trace_evidence_strategy_class_vocabulary_is_closed);
+    RUN_TEST(tool_trace_path_verified_callsite_source);
     RUN_TEST(tool_trace_path_evidence_is_opt_in_and_class_mapped);
     RUN_TEST(tool_trace_path_reads_only_relevant_unresolved_evidence);
     RUN_TEST(tool_trace_path_truncated_evidence_is_conservative);
