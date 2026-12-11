@@ -10142,14 +10142,18 @@ static void trace_gaps_json(yyjson_mut_doc *doc, yyjson_mut_val *root,
 static void trace_sources_tree(cbm_sb_t *sb, const trace_sources_t *sources, bool emit) {
     if (emit && sources->count) {
         const char *cols[] = {"file", "line", "source"};
-        cbm_tree_table_header(sb, "verified_callsites", sources->count, cols, 3);
+        const char *cells[TRACE_SOURCE_ROWS * 3];
+        char lines[TRACE_SOURCE_ROWS][CBM_SZ_32];
         for (int i = 0; i < sources->count; i++) {
-            cbm_tree_row_begin(sb);
-            cbm_tree_cell_str(sb, sources->rows[i].path, true);
-            cbm_tree_cell_int(sb, sources->rows[i].line, false);
-            cbm_tree_cell_str(sb, sources->rows[i].text, false);
-            cbm_tree_row_end(sb);
+            snprintf(lines[i], sizeof(lines[i]), "%d", sources->rows[i].line);
+            cells[i * 3] = sources->rows[i].path;
+            cells[i * 3 + 1] = lines[i];
+            cells[i * 3 + 2] = sources->rows[i].text;
         }
+        const bool strings[] = {true, false, true};
+        const bool prefixes[] = {true, false, false};
+        cbm_tree_table_rows_profiled(sb, "verified_callsites", sources->count,
+                                     cols, 3, cells, strings, prefixes);
     }
     if (!emit || sources->partial) cbm_tree_scalar_bool(sb, "callsite_source_partial", true);
 }
@@ -11300,6 +11304,75 @@ static void bfs_to_tree_table(cbm_sb_t *sb, const char *key, cbm_traverse_result
     }
 }
 
+/* Reuse the native semantic-prefix renderer for evidence columns as well
+ * as node identities. All columns remain lossless; source spellings are
+ * literal. The caller compares this candidate against the legacy layouts. */
+static char *bfs_profiled_evidence_tree(const char *key, cbm_traverse_result_t *tr,
+                                        bool include_tests, const trace_edge_context_t *ctx) {
+    enum { COLS = 10 };
+    const char *cols_with_test[] = {"qn", "hop", "test", "strategy", "confidence",
+                                    "via_qn", "edge_type", "site_line", "site_file", "site_callee"};
+    const char *cols_no_test[] = {"qn", "hop", "strategy", "confidence",
+                                  "via_qn", "edge_type", "site_line", "site_file", "site_callee"};
+    const bool strings_with_test[] = {true, false, false, true, false, true, true, false, true, true};
+    const bool strings_no_test[] = {true, false, true, false, true, true, false, true, true};
+    const bool prefixes_with_test[] = {true, false, false, false, false, true, false, false, true, false};
+    const bool prefixes_no_test[] = {true, false, false, false, true, false, false, true, false};
+    if (tr->visited_count < 2) return NULL;
+    int ncols = include_tests ? COLS : COLS - 1;
+    typedef struct { char hop[32], confidence[48], line[32]; char *callee; } trace_cell_storage_t;
+    trace_cell_storage_t *values = calloc((size_t)tr->visited_count, sizeof(*values));
+    const char **cells = calloc((size_t)tr->visited_count * (size_t)ncols, sizeof(*cells));
+    if (!values || !cells) {
+        free(values);
+        free(cells);
+        return NULL;
+    }
+    int rows = 0;
+    for (int i = 0; i < tr->visited_count; i++) {
+        const cbm_node_hop_t *item = &tr->visited[i];
+        bool test = is_test_file(item->node.file_path);
+        if (!include_tests && test) continue;
+        trace_cell_storage_t *v = &values[rows];
+        const char **row = &cells[(size_t)rows * (size_t)ncols];
+        const cbm_edge_info_t *edge = trace_predecessor_edge(ctx, item);
+        const char *strategy = NULL;
+        double confidence = -1.0;
+        bool have_evidence = trace_edge_evidence(edge, &strategy, &confidence);
+        const char *via = trace_predecessor_qn(ctx, edge);
+        int line = trace_edge_site_line(edge);
+        const char *file = line > 0 ? trace_edge_site_file(ctx, edge) : NULL;
+        snprintf(v->hop, sizeof(v->hop), "%d", item->hop);
+        if (have_evidence && confidence >= 0.0)
+            snprintf(v->confidence, sizeof(v->confidence), "%.4g", confidence);
+        else strcpy(v->confidence, "-");
+        if (line > 0) snprintf(v->line, sizeof(v->line), "%d", line);
+        else strcpy(v->line, "-");
+        v->callee = trace_edge_site_callee(edge);
+        int c = 0;
+        row[c++] = item->node.qualified_name ? item->node.qualified_name : "";
+        row[c++] = v->hop;
+        if (include_tests) row[c++] = test ? "true" : "false";
+        row[c++] = have_evidence && strategy ? strategy : "-";
+        row[c++] = v->confidence;
+        row[c++] = via ? via : "-";
+        row[c++] = edge && edge->type ? edge->type : "-";
+        row[c++] = v->line;
+        row[c++] = file ? file : "-";
+        row[c++] = v->callee ? v->callee : "-";
+        rows++;
+    }
+    cbm_sb_t sb;
+    cbm_sb_init(&sb);
+    cbm_tree_table_rows_profiled(&sb, key, rows, include_tests ? cols_with_test : cols_no_test,
+        ncols, cells, include_tests ? strings_with_test : strings_no_test,
+        include_tests ? prefixes_with_test : prefixes_no_test);
+    for (int i = 0; i < rows; i++) free(values[i].callee);
+    free(values);
+    free(cells);
+    return cbm_sb_finish(&sb);
+}
+
 /* Grouping removes repeated QN prefixes, but for singleton/scattered legs its
  * rule and group headers cost more than a direct qn column. Both encodings are
  * lossless, so choose the smaller serialized response instead of assuming a
@@ -11316,11 +11389,13 @@ static void bfs_to_adaptive_tree_table(cbm_sb_t *sb, const char *key, cbm_traver
     cbm_sb_init(&flat);
     bfs_to_toon_table(&flat, key, tr, false, include_tests, false, include_evidence, edge_ctx);
     char *flat_text = cbm_sb_finish(&flat);
-    if (flat_text && (!grouped_text || strlen(flat_text) < strlen(grouped_text))) {
-        cbm_sb_append(sb, flat_text);
-    } else if (grouped_text) {
-        cbm_sb_append(sb, grouped_text);
-    }
+    const char *best = grouped_text;
+    if (flat_text && (!best || strlen(flat_text) < strlen(best))) best = flat_text;
+    char *profiled = include_evidence
+        ? bfs_profiled_evidence_tree(key, tr, include_tests, edge_ctx) : NULL;
+    if (profiled && (!best || strlen(profiled) < strlen(best))) best = profiled;
+    if (best) cbm_sb_append(sb, best);
+    free(profiled);
     free(flat_text);
     free(grouped_text);
 }
@@ -19047,7 +19122,7 @@ static void search_line_context_collect(cbm_store_t *store, const char *project,
  * complete lines need only file/line/content; clipped lines carry byte bounds
  * in a separate table so the common case stays compact. */
 static char *search_lines_payload(const grep_match_t *raw, int total, int start, int count,
-                                  bool scoped, bool use_regex, bool regex_warning, bool budget_hit,
+                                  bool scoped, int selected_files, bool use_regex, bool regex_warning, bool budget_hit,
                                   bool json_format, const search_line_context_t *contexts,
                                   int radius, const char *context_generation) {
     yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
@@ -19057,6 +19132,14 @@ static char *search_lines_payload(const grep_match_t *raw, int total, int start,
     yyjson_mut_obj_add_str(doc, root, "scan_scope", scoped ? "indexed_files" : "filesystem_scan");
     yyjson_mut_obj_add_str(doc, root, "pattern_mode", use_regex ? "regex" : "literal");
     yyjson_mut_obj_add_int(doc, root, "total", total);
+    /* A negative match over zero selected files is not source evidence.
+     * Only report the existing prefiltered count when it is authoritative. */
+    if (!total && scoped && selected_files >= 0) {
+        yyjson_mut_obj_add_int(doc, root, "selected_indexed_files", selected_files);
+        if (!selected_files)
+            yyjson_mut_obj_add_str(doc, root, "scope_note",
+                "No indexed files selected; check file_pattern/path_filter.");
+    }
     yyjson_mut_obj_add_int(doc, root, "offset", start);
     yyjson_mut_obj_add_int(doc, root, "returned", count);
     bool more = start + count < total;
@@ -19617,12 +19700,20 @@ static char *handle_search_code(cbm_mcp_server_t *srv, const char *args) {
         search_line_context_t *contexts = radius && count ? calloc((size_t)count, sizeof(*contexts)) : NULL;
         char context_generation[96] = "";
         if (contexts) search_line_context_collect(store, project, root_path, raw, count, radius, contexts, context_generation);
-        char *payload = search_lines_payload(raw, raw_count, start, count, scoped, use_regex,
+        int selected_files = scoped ? scoped_written : -1;
+#ifdef _WIN32
+        /* Some Windows basename globs are applied after the filelist. The
+         * prefiltered count is not an exact selection count in that case. */
+        if (selected_files > 0 && file_pattern && !strchr(file_pattern, '/') &&
+            !cbm_search_code_file_pattern_can_prefilter(file_pattern))
+            selected_files = -1;
+#endif
+        char *payload = search_lines_payload(raw, raw_count, start, count, scoped, selected_files, use_regex,
                                             pat_has_regex_syntax && !use_regex, false, json_format,
                                             contexts, radius, context_generation);
         while (payload && strlen(payload) > byte_budget && count > 0) {
             free(payload);
-            payload = search_lines_payload(raw, raw_count, start, --count, scoped, use_regex,
+            payload = search_lines_payload(raw, raw_count, start, --count, scoped, selected_files, use_regex,
                                            pat_has_regex_syntax && !use_regex, true, json_format,
                                            contexts, radius, context_generation);
         }

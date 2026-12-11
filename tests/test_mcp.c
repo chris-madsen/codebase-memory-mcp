@@ -11775,6 +11775,102 @@ TEST(tool_index_unresolved_nested_functions_are_indexed) {
     PASS();
 }
 
+/* The native directory is scoped to its own table. Expand only these
+ * deliberately unquoted fixture identities; arbitrary source text is literal. */
+static bool trace_fixture_expand(const char *table, const char *token, char *out, size_t cap) {
+    if (token[0] != '@') return snprintf(out, cap, "%s", token) < (int)cap;
+    char *end = NULL;
+    long id = strtol(token + 1, &end, 10);
+    if (id < 0 || !end || *end != '+') return false;
+    char key[32];
+    snprintf(key, sizeof(key), "\n  %ld ", id);
+    const char *prefix = strstr(table, key);
+    if (!prefix) return false;
+    prefix += strlen(key);
+    const char *nl = strchr(prefix, '\n');
+    if (!nl) return false;
+    return snprintf(out, cap, "%.*s%s", (int)(nl - prefix), prefix, end + 1) < (int)cap;
+}
+
+TEST(tool_trace_evidence_directory_preserves_edges) {
+    cbm_mcp_server_t *srv = cbm_mcp_server_new(NULL);
+    ASSERT_NOT_NULL(srv);
+    cbm_store_t *st = cbm_mcp_server_store(srv);
+    const char *project = "trace-evidence-prefix";
+    const char *prefix = "trace-evidence-prefix.packages.server.src.unstable-core-do-not-import."
+                         "http.requestHandler.deeplyNestedImplementation";
+    const char *file = "packages/server/src/unstable-core-do-not-import/http/requestHandler.ts";
+    char root_qn[256];
+    snprintf(root_qn, sizeof(root_qn), "%s.target", prefix);
+    cbm_mcp_server_set_project(srv, project);
+    ASSERT_EQ(cbm_store_upsert_project(st, project, "/tmp/trace-evidence-prefix"), CBM_STORE_OK);
+    cbm_node_t root = {.project = project, .label = "Function", .name = "target",
+                       .qualified_name = root_qn, .file_path = file, .start_line = 1, .end_line = 2};
+    int64_t root_id = cbm_store_upsert_node(st, &root);
+    ASSERT_GT(root_id, 0);
+    for (int i = 0; i < 16; i++) {
+        char name[32], qn[256], properties[256];
+        snprintf(name, sizeof(name), "caller_%02d", i);
+        snprintf(qn, sizeof(qn), "%s.%s", prefix, name);
+        snprintf(properties, sizeof(properties), "{\"line\":%d,\"callee\":\"alias_%02d\","
+                 "\"strategy\":\"lsp_ts_import\",\"confidence\":0.95}", i + 10, i);
+        cbm_node_t node = {.project = project, .label = "Function", .name = name,
+                           .qualified_name = qn, .file_path = file,
+                           .start_line = i + 10, .end_line = i + 10};
+        int64_t caller_id = cbm_store_upsert_node(st, &node);
+        ASSERT_GT(caller_id, 0);
+        cbm_edge_t edge = {.project = project, .source_id = caller_id, .target_id = root_id,
+                           .type = "CALLS", .properties_json = properties};
+        ASSERT_GT(cbm_store_insert_edge(st, &edge), 0);
+    }
+    char *response = cbm_mcp_handle_tool(srv, "trace_path",
+        "{\"project\":\"trace-evidence-prefix\",\"function_name\":\"target\","
+        "\"direction\":\"inbound\",\"depth\":1,\"include_evidence\":true,\"max_output_tokens\":20000}");
+    char *tree = extract_text_content(response);
+    ASSERT_NOT_NULL(tree);
+    const char *refs = strstr(tree, "callers_refs:");
+    ASSERT_NOT_NULL(refs);
+    const char *rows = strstr(refs, "\ncallers: 16 ");
+    ASSERT_NOT_NULL(rows);
+    ASSERT_NOT_NULL(strstr(refs, "callers_ref_rule: @N+suffix=prefix+suffix"));
+    const char *line = strchr(rows + 1, '\n');
+    ASSERT_NOT_NULL(line);
+    line++;
+    bool seen[16] = {0};
+    for (int i = 0; i < 16; i++) {
+        char qn[256], strategy[32], confidence[32], via[256], type[32], path[256], alias[32];
+        int hop, site;
+        ASSERT_EQ(sscanf(line, " %255s %d %31s %31s %255s %31s %d %255s %31s",
+                         qn, &hop, strategy, confidence, via, type, &site, path, alias), 9);
+        ASSERT_TRUE(site >= 10 && site < 26);
+        int n = site - 10;
+        ASSERT_FALSE(seen[n]);
+        seen[n] = true;
+        char expanded[512], expected[256], expected_alias[32];
+        snprintf(expected, sizeof(expected), "%s.caller_%02d", prefix, n);
+        snprintf(expected_alias, sizeof(expected_alias), "alias_%02d", n);
+        ASSERT_TRUE(trace_fixture_expand(refs, qn, expanded, sizeof(expanded)));
+        ASSERT_STR_EQ(expanded, expected);
+        ASSERT_TRUE(trace_fixture_expand(refs, via, expanded, sizeof(expanded)));
+        ASSERT_STR_EQ(expanded, root_qn);
+        ASSERT_TRUE(trace_fixture_expand(refs, path, expanded, sizeof(expanded)));
+        ASSERT_STR_EQ(expanded, file);
+        ASSERT_EQ(hop, 1);
+        ASSERT_STR_EQ(strategy, "lsp");
+        ASSERT_STR_EQ(confidence, "0.95");
+        ASSERT_STR_EQ(type, "CALLS");
+        ASSERT_STR_EQ(alias, expected_alias);
+        line = strchr(line, '\n');
+        ASSERT_NOT_NULL(line);
+        line++;
+    }
+    ASSERT_NOT_NULL(strstr(tree, "recorded_rows_complete: true"));
+    free(tree);
+    free(response);
+    cbm_mcp_server_free(srv);
+    PASS();
+}
+
 /* Edge-data lookup must follow the traversal direction and shortest-path hop.
  * The induced edge set contains a same-hop cross edge whose source is the row
  * node and sorts before its real inbound predecessor. An arbitrary incident-
@@ -16787,6 +16883,21 @@ TEST(search_code_lines_includes_classified_hits_and_pages) {
     ASSERT_NOT_NULL(inner);
     ASSERT_NOT_NULL(strstr(inner, "total: 0"));
     ASSERT_NOT_NULL(strstr(inner, "indexed_files"));
+    ASSERT_NOT_NULL(strstr(inner, "selected_indexed_files: 0"));
+    ASSERT_NOT_NULL(strstr(inner, "No indexed files selected"));
+    free(inner); free(response);
+    response = cbm_mcp_handle_tool(srv, "search_code",
+        "{\"project\":\"test-project\",\"pattern\":\"DefinitelyAbsentFixtureSymbol\","
+        "\"mode\":\"lines\",\"path_filter\":\"^main[.]go$\",\"format\":\"json\"}");
+    inner = extract_text_content(response);
+    ASSERT_NOT_NULL(inner);
+    yyjson_doc *empty_doc = yyjson_read(inner, strlen(inner), 0);
+    ASSERT_NOT_NULL(empty_doc);
+    yyjson_val *empty_root = yyjson_doc_get_root(empty_doc);
+    ASSERT_EQ(yyjson_get_int(yyjson_obj_get(empty_root, "total")), 0);
+    ASSERT_EQ(yyjson_get_int(yyjson_obj_get(empty_root, "selected_indexed_files")), 1);
+    ASSERT_NULL(yyjson_obj_get(empty_root, "scope_note"));
+    yyjson_doc_free(empty_doc);
     free(inner); free(response);
     response = cbm_mcp_handle_tool(srv, "search_code",
         "{\"project\":\"test-project\",\"pattern\":\"HandleRequest|ProcessOrder\","
@@ -30096,6 +30207,7 @@ SUITE(mcp) {
     RUN_TEST(tool_index_unresolved_nested_functions_are_indexed);
     RUN_TEST(tool_trace_path_evidence_columns_match_header_issue1542);
     RUN_TEST(tool_trace_path_unreadable_confidence_reports_not_recorded);
+    RUN_TEST(tool_trace_evidence_directory_preserves_edges);
     RUN_TEST(tool_trace_path_edge_details_use_canonical_predecessor);
     RUN_TEST(tool_trace_path_evidence_columns_align_across_optional_modes);
     RUN_TEST(tool_trace_call_path_depth_clamped);
