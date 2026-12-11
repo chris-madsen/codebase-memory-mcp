@@ -12724,34 +12724,39 @@ TEST(cli_codex_skill_migrates_owned_legacy_to_agents_root) {
 }
 
 TEST(cli_generated_guidance_states_executable_call_forms) {
-    const char *docs[2] = {cbm_get_agent_instructions(), cbm_get_skills()[0].content};
-    for (int i = 0; i < 2; i++) {
-        ASSERT_NOT_NULL(docs[i]);
-        ASSERT_NOT_NULL(strstr(docs[i], "shorthand"));
-        ASSERT_NOT_NULL(strstr(docs[i], "{\"project\": \"<name from list_projects>\", "
-                                        "\"name_pattern\": \".*OrderHandler.*\"}"));
-        ASSERT_NOT_NULL(strstr(docs[i], "e.g. `tools[\"codebase-memory-mcp\"].search_graph({ "
-                                        "project: \"<name from list_projects>\", "
-                                        "name_pattern: \".*OrderHandler.*\" })`"));
+    const char *direct = cbm_get_agent_instructions();
+    const char *skill = cbm_get_skills()[0].content;
+    ASSERT_NOT_NULL(direct);
+    ASSERT_NOT_NULL(skill);
+    ASSERT_NOT_NULL(strstr(direct, "shorthand"));
+    ASSERT_NOT_NULL(strstr(direct, "{\"project\": \"<name from list_projects>\", "
+                                   "\"name_pattern\": \".*OrderHandler.*\"}"));
+    ASSERT_NOT_NULL(strstr(direct, "e.g. `tools[\"codebase-memory-mcp\"].search_graph({ "
+                                   "project: \"<name from list_projects>\", "
+                                   "name_pattern: \".*OrderHandler.*\" })`"));
+    /* The installed skill is repeated in Hermes' ephemeral system prompt.
+     * Budget bytes, and keep the native bridge recipe executable without
+     * needless describe/search rounds when the model already knows the args. */
+    ASSERT_LT(strlen(skill), 6000U);
+    const char *required[] = {
+        "shorthand", "\"function_name\":\"N\"", "\"include_source\":true",
+        "\"mode\":\"lines\"", "\"regex\":true", "\"symbols\":[\"Q\"]",
+        "\"calls\":[{\"name\":\"mcp__codebase_memory_mcp__trace_path\",\"arguments\":",
+        "One local invocation per bridge call", "For unknown arguments batch tool_describe",
+        "only search for unknown names (one query per capability)",
+        "not edge pairs", "do not infer adjacency from hop levels",
+        "one recorded shortest-path edge per row", "content_verified=true",
+        "current generation", "read only missing lines",
+        "batch independent source checks", "Keep all required coverage, freshness, pagination and negative-claim checks",
+        "RETURN a.qualified_name, b.qualified_name", "RETURN b.qualified_name, c.qualified_name",
+        "unaliased qualified_name projections", "The prefix alone may identify a different container",
+        "set regex=true for regex", "Use diagnostics=summary for broad file checks",
+        "do not run graph searches that cannot answer the question",
+        "Clean coverage never proves completeness", "unknown totals are not zero",
+    };
+    for (size_t i = 0; i < sizeof(required) / sizeof(required[0]); i++) {
+        ASSERT_NOT_NULL(strstr(skill, required[i]));
     }
-    ASSERT_NOT_NULL(strstr(docs[1], "If Hermes lists a deferred tool by exact name"));
-    ASSERT_NOT_NULL(strstr(docs[1], "via `tool_describe` and invoke via `tool_call`"));
-    ASSERT_NOT_NULL(strstr(docs[1], "only search for unknown names (one query per capability)"));
-    ASSERT_NOT_NULL(strstr(docs[1], "not edge pairs"));
-    ASSERT_NOT_NULL(strstr(docs[1], "Do not infer adjacency from hop levels"));
-    ASSERT_NOT_NULL(strstr(docs[1], "one recorded shortest-path edge per row"));
-    ASSERT_NOT_NULL(strstr(docs[1], "content_verified=true"));
-    ASSERT_NOT_NULL(strstr(docs[1], "the current generation and all required lines"));
-    ASSERT_NOT_NULL(strstr(docs[1], "do not fetch the same verified unchanged source again"));
-    ASSERT_NOT_NULL(strstr(docs[1], "Batch independent graph and source checks in one tool round"));
-    ASSERT_NOT_NULL(strstr(docs[1], "Keep all required coverage, freshness, pagination and negative-claim checks"));
-    ASSERT_NOT_NULL(strstr(docs[1], "RETURN a.qualified_name, b.qualified_name"));
-    ASSERT_NOT_NULL(strstr(docs[1], "RETURN b.qualified_name, c.qualified_name"));
-    ASSERT_NOT_NULL(strstr(docs[1], "unaliased qualified_name projections"));
-    ASSERT_NOT_NULL(strstr(docs[1], "The prefix alone may identify a different container"));
-    ASSERT_NOT_NULL(strstr(docs[1], "set regex=true for regex"));
-    ASSERT_NOT_NULL(strstr(docs[1], "Use diagnostics=summary for broad file checks"));
-    ASSERT_NOT_NULL(strstr(docs[1], "do not run graph searches that cannot answer the question"));
     PASS();
 }
 
@@ -12781,26 +12786,26 @@ TEST(cli_codex_skill_migrates_every_released_legacy_payload) {
     cbm_cli_set_client_selection_for_testing("codex");
 
     size_t released_count = cbm_cli_released_skill_content_count();
-    bool migrated_all = released_count == 15U;
+    bool migrated_all = released_count == 16U;
     for (size_t i = 0U; migrated_all && i < released_count; i++) {
         const char *released = cbm_cli_released_skill_content_at(i);
         ASSERT_NOT_NULL(released);
-        if (i + 8U >= released_count) {
+        if (i + 9U >= released_count) {
             ASSERT_NOT_NULL(strstr(released, "pass its exact qualified names in symbols"));
         } else {
             ASSERT_NULL(strstr(released, "pass its exact qualified names in symbols"));
         }
-        if (i + 7U >= released_count) {
+        if (i + 8U >= released_count) {
             ASSERT_NOT_NULL(strstr(released, "not edge pairs"));
         } else {
             ASSERT_NULL(strstr(released, "not edge pairs"));
         }
-        if (i + 6U >= released_count) {
+        if (i + 7U >= released_count) {
             ASSERT_NOT_NULL(strstr(released, "If Hermes lists a deferred tool by exact name"));
         } else {
             ASSERT_NULL(strstr(released, "If Hermes lists a deferred tool by exact name"));
         }
-        if (i + 5U >= released_count) {
+        if (i + 6U >= released_count) {
             ASSERT_NOT_NULL(strstr(released, "content_verified=true"));
         } else {
             ASSERT_NULL(strstr(released, "content_verified=true"));
