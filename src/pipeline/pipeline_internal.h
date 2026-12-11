@@ -1922,7 +1922,8 @@ int cbm_pipeline_build_fresh_semantic_manifest(cbm_pipeline_t *p, const char *pr
  * The unresolved-call coverage threshold remains independent. */
 /* v29: route/tRPC migration (#17); v30: shared keyword route resolution. */
 /* v31: resolve nested JS/TS doc-links using canonical callable occurrences. */
-enum { CBM_SEMANTIC_INDEX_VERSION = 31 };
+/* v32: reconstruct proven CommonJS process SPAWNS edges from lexical imports. */
+enum { CBM_SEMANTIC_INDEX_VERSION = 32 };
 
 typedef struct {
     cbm_gbuf_t *gbuf;
