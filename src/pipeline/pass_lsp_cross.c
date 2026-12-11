@@ -2730,11 +2730,31 @@ static const cbm_gbuf_node_t *pxc_barrel_file_of(const cbm_gbuf_t *gbuf, const c
  * Barrel re-exports must be proven by pxc_rx_walk's stronger LSP mapping. */
 bool cbm_pxc_direct_named_import_proven(const cbm_gbuf_t *gbuf, const char *project,
                                         const char *rel, const char *local_name,
+                                        const CBMImportArray *bindings,
                                         const char *candidate_qn) {
     if (!gbuf || !project || !rel || !local_name || !candidate_qn)
         return false;
     const cbm_gbuf_node_t *candidate = cbm_gbuf_find_by_qn(gbuf, candidate_qn);
-    if (!pxc_es_star_visible(candidate) || !candidate->file_path)
+    if (!pxc_es_star_visible(candidate) || !candidate->file_path || !candidate->name ||
+        !bindings)
+        return false;
+    /* The local spelling need not be the imported name: an invalid
+     * `import { absent as exportedOtherName }` must not validate a global
+     * same-name guess just because the module happens to export that alias. */
+    bool imports_candidate_name = false;
+    for (int i = 0; i < bindings->count; ++i) {
+        const CBMImport *binding = &bindings->items[i];
+        if (!binding->local_name || strcmp(binding->local_name, local_name) != 0 ||
+            !cbm_import_binds_runtime_name(binding) || binding->local_name_synthesized ||
+            binding->reexport != CBM_REEXPORT_NONE)
+            continue;
+        const char *imported = binding->member ? binding->member : binding->local_name;
+        if (strcmp(imported, candidate->name) == 0) {
+            imports_candidate_name = true;
+            break;
+        }
+    }
+    if (!imports_candidate_name)
         return false;
     const cbm_gbuf_node_t *file = cbm_pipeline_file_node(gbuf, project, rel);
     const cbm_gbuf_edge_t **edges = NULL;
