@@ -1462,6 +1462,62 @@ TEST(lrp_ts_barrel_wrong_imported_member_cannot_bind_alias_namesake) {
     PASS();
 }
 
+/* A module-level named export clause must not mark a nested local of the
+ * same name as exported. Both definitions may be indexed, but only the
+ * top-level one is part of the ESM export-star surface. */
+TEST(lrp_ts_local_export_clause_does_not_promote_nested_namesake) {
+    static const LRP_File f[] = {
+        {"src/lib/impl.ts",
+         "function exposed(): number { return 1; }\n"
+         "function outer(): number {\n"
+         "  function exposed(): number { return 2; }\n"
+         "  return exposed();\n"
+         "}\n"
+         "export { exposed, outer };\n"},
+        {"src/lib/index.ts", "export * from './impl';\n"},
+        {"src/app.ts",
+         "import { exposed } from './lib';\n"
+         "export function run(): number { return exposed(); }\n"},
+    };
+    LRP_Proj lp;
+    cbm_store_t *store = lrp_index(&lp, f, (int)(sizeof(f) / sizeof(f[0])));
+    ASSERT_NOT_NULL(store);
+    cbm_node_t *nodes = NULL;
+    int count = 0;
+    int rc = cbm_store_find_nodes_by_name(store, lp.project, "exposed", &nodes, &count);
+    int top = 0, nested = 0, false_export = 0, missing_export = 0;
+    for (int i = 0; rc == CBM_STORE_OK && i < count; ++i) {
+        const cbm_node_t *node = &nodes[i];
+        if (!node->file_path || strcmp(node->file_path, "src/lib/impl.ts") != 0 ||
+            !node->label || strcmp(node->label, "Function") != 0 ||
+            !node->qualified_name)
+            continue;
+        const char *suffix = ".impl.exposed";
+        size_t qlen = strlen(node->qualified_name), slen = strlen(suffix);
+        bool direct = qlen >= slen && strcmp(node->qualified_name + qlen - slen, suffix) == 0;
+        bool exported = node->properties_json &&
+                        strstr(node->properties_json, "\"es_star_exported\":true") != NULL;
+        if (direct) {
+            top++;
+            if (!exported) missing_export++;
+        } else {
+            nested++;
+            if (exported) false_export++;
+        }
+    }
+    int calls = lrp_exact_edge_by_qn_suffix(
+        store, lp.project, "CALLS", "app.run", "impl.exposed");
+    cbm_store_free_nodes(nodes, count);
+    lrp_cleanup(&lp, store);
+    ASSERT_EQ(rc, CBM_STORE_OK);
+    ASSERT_EQ(top, 1);
+    ASSERT_TRUE(nested >= 1);
+    ASSERT_EQ(false_export, 0);
+    ASSERT_EQ(missing_export, 0);
+    ASSERT_EQ(calls, 1);
+    PASS();
+}
+
 /* One barrel re-exports the same module twice: `export *` and a renamed
  * `export { innerFn as renamedFn }`. The walk searches impl for renamedFn
  * through the star edge first; it must still search impl for innerFn
@@ -2439,6 +2495,7 @@ SUITE(lsp_resolution_probe) {
     RUN_TEST(lrp_ts_barrel_star_does_not_expose_private_definition);
     RUN_TEST(lrp_ts_barrel_local_export_clause_and_default_exclusion);
     RUN_TEST(lrp_ts_barrel_wrong_imported_member_cannot_bind_alias_namesake);
+    RUN_TEST(lrp_ts_local_export_clause_does_not_promote_nested_namesake);
     RUN_TEST(lrp_ts_barrel_alias_binds_member_not_alias);
     RUN_TEST(lrp_ts_barrel_long_star_chain_binds_definition);
     RUN_TEST(lrp_ts_reexport_binds_no_local_name);
