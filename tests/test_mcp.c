@@ -7878,6 +7878,85 @@ TEST(tool_check_index_coverage_reports_truncation_marker_issue963) {
     PASS();
 }
 
+TEST(tool_check_index_coverage_summary_aggregates_only_complete_unrelated_scope_rows) {
+    cbm_mcp_server_t *srv = cbm_mcp_server_new(NULL);
+    ASSERT_NOT_NULL(srv);
+    cbm_store_t *st = cbm_mcp_server_store(srv);
+    const char *project = "scope-aggregate";
+    ASSERT_EQ(cbm_store_upsert_project(st, project, "/tmp/scope-aggregate"), CBM_STORE_OK);
+    cbm_mcp_server_set_project(srv, project);
+    cbm_node_t target = {.project = project, .label = "Function", .name = "target",
+                         .qualified_name = "scope-aggregate.target", .file_path = "src/target.c"};
+    ASSERT_GT(cbm_store_upsert_node(st, &target), 0);
+    cbm_coverage_row_t rows[] = {
+        {.rel_path = "src/a.c", .kind = "unresolved_calls",
+         .detail = "[{\"caller\":\"scope-aggregate.other\",\"line\":1},{\"candidate\":\"scope-aggregate.other\",\"line\":2}]"},
+        {.rel_path = "src/b.c", .kind = "unresolved_calls",
+         .detail = "[{\"caller\":\"scope-aggregate.target\",\"line\":3}]"},
+        {.rel_path = "src/c.c", .kind = "unresolved_calls",
+         .detail = "[{\"caller\":\"scope-aggregate.other\"},{\"truncated\":true}]"},
+        {.rel_path = "src/d.c", .kind = "parse_partial", .detail = "1-4"},
+        {.rel_path = "src/e.c", .kind = "unresolved_calls", .detail = "malformed"},
+    };
+    cbm_project_t meta_project = {0};
+    ASSERT_EQ(cbm_store_get_project(st, project, &meta_project), CBM_STORE_OK);
+    cbm_coverage_meta_t meta = {.generation = meta_project.indexed_at,
+        .index_mode = "full", .recorded_at = "2026-08-12T00:00:00Z",
+        .recording_status = "complete", .coverage_version = 1, .hash_records_complete = true};
+    for (size_t i = 0; i < 5; i++)
+        ASSERT_EQ(cbm_store_upsert_file_hash(st, project, rows[i].rel_path, "fixture", 0, 0), CBM_STORE_OK);
+    ASSERT_EQ(cbm_store_coverage_replace_ex(st, project, rows, 5, &meta), CBM_STORE_OK);
+    safe_str_free(&meta_project.name);
+    safe_str_free(&meta_project.root_path);
+    safe_str_free(&meta_project.indexed_at);
+    for (int page = 0; page < 4; page++) {
+        char args[512];
+        snprintf(args, sizeof(args), "{\"project\":\"scope-aggregate\",\"scopes\":[\"src\"],"
+                 "\"symbols\":[\"scope-aggregate.target\"],\"diagnostics\":\"summary\","
+                 "\"format\":\"json\",\"scope_limit\":1,\"scope_offset\":%d}", page);
+        char *response = cbm_mcp_handle_tool(srv, "check_index_coverage", args);
+        ASSERT_NOT_NULL(response);
+        char *inner = extract_text_content(response);
+        ASSERT_NOT_NULL(inner);
+        yyjson_doc *doc = yyjson_read(inner, strlen(inner), 0);
+        ASSERT_NOT_NULL(doc);
+        yyjson_val *root = yyjson_doc_get_root(doc);
+        ASSERT_EQ(yyjson_get_int(yyjson_obj_get(root, "scope_recorded_total")), 5);
+        ASSERT_EQ(yyjson_get_int(yyjson_obj_get(root, "scope_total")), 4);
+        ASSERT_EQ(yyjson_get_bool(yyjson_obj_get(root, "has_more")), page < 3);
+        if (page < 3) ASSERT_EQ(yyjson_get_int(yyjson_obj_get(root, "next_offset")), page + 1);
+        yyjson_val *scope = yyjson_arr_get(yyjson_obj_get(root, "scopes"), 0);
+        ASSERT_EQ(yyjson_get_int(yyjson_obj_get(scope, "outside_symbol_scope_rows")), 1);
+        ASSERT_EQ(yyjson_get_int(yyjson_obj_get(scope, "outside_symbol_scope_sites")), 2);
+        yyjson_val *entry = yyjson_arr_get(yyjson_obj_get(scope, "entries"), 0);
+        const char *expected[] = {"src/b.c", "src/c.c", "src/d.c", "src/e.c"};
+        ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(entry, "path")), expected[page]);
+        if (page == 1 || page == 3)
+            ASSERT_FALSE(yyjson_get_bool(yyjson_obj_get(entry, "sites_complete")));
+        yyjson_doc_free(doc); free(inner); free(response);
+    }
+    char *response = cbm_mcp_handle_tool(srv, "check_index_coverage",
+        "{\"project\":\"scope-aggregate\",\"scopes\":[\"src\"],"
+        "\"symbols\":[\"scope-aggregate.target\"],\"diagnostics\":\"none\",\"format\":\"json\"}");
+    char *inner = extract_text_content(response);
+    ASSERT_NOT_NULL(inner);
+    ASSERT_NOT_NULL(strstr(inner, "\"scope_total\":5"));
+    ASSERT_NOT_NULL(strstr(inner, "src/a.c"));
+    ASSERT_NULL(strstr(inner, "\"scope_recorded_total\""));
+    free(inner); free(response);
+    response = cbm_mcp_handle_tool(srv, "check_index_coverage",
+        "{\"project\":\"scope-aggregate\",\"scopes\":[\"src\"],"
+        "\"symbols\":[\"scope-aggregate.missing\"],\"diagnostics\":\"summary\",\"format\":\"json\"}");
+    inner = extract_text_content(response);
+    ASSERT_NOT_NULL(inner);
+    ASSERT_NOT_NULL(strstr(inner, "\"symbol_resolution_complete\":false"));
+    ASSERT_NOT_NULL(strstr(inner, "\"scope_total\":5"));
+    ASSERT_NULL(strstr(inner, "\"scope_recorded_total\""));
+    free(inner); free(response);
+    cbm_mcp_server_free(srv);
+    PASS();
+}
+
 TEST(tool_check_index_coverage_reports_paths_scopes_and_ranges) {
     char tmp[256];
     cbm_mcp_server_t *srv = setup_snippet_server(tmp, sizeof(tmp));
@@ -16364,7 +16443,7 @@ TEST(search_code_lines_includes_classified_hits_and_pages) {
     ASSERT_NOT_NULL(srv);
     const char *args[] = {
         "{\"project\":\"test-project\",\"pattern\":\"HandleRequest|ProcessOrder\","
-        "\"regex\":true,\"mode\":\"lines\",\"raw_limit\":1,\"format\":\"json\"}",
+        "\"mode\":\"lines\",\"raw_limit\":1,\"format\":\"json\"}",
         "{\"project\":\"test-project\",\"pattern\":\"HandleRequest|ProcessOrder\","
         "\"regex\":true,\"mode\":\"lines\",\"raw_limit\":1,\"raw_offset\":1,\"format\":\"json\"}"
     };
@@ -16377,6 +16456,7 @@ TEST(search_code_lines_includes_classified_hits_and_pages) {
         ASSERT_NOT_NULL(doc);
         yyjson_val *root = yyjson_doc_get_root(doc);
         ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(root, "scan_scope")), "indexed_files");
+        ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(root, "pattern_mode")), "regex");
         ASSERT_EQ(yyjson_get_int(yyjson_obj_get(root, "total")), 2);
         ASSERT_EQ(yyjson_get_int(yyjson_obj_get(root, "offset")), page);
         yyjson_val *rows = yyjson_obj_get(root, "rows");
@@ -16399,6 +16479,16 @@ TEST(search_code_lines_includes_classified_hits_and_pages) {
     ASSERT_NOT_NULL(inner);
     ASSERT_NOT_NULL(strstr(inner, "total: 0"));
     ASSERT_NOT_NULL(strstr(inner, "indexed_files"));
+    free(inner); free(response);
+    response = cbm_mcp_handle_tool(srv, "search_code",
+        "{\"project\":\"test-project\",\"pattern\":\"HandleRequest|ProcessOrder\","
+        "\"mode\":\"lines\",\"regex\":false,\"format\":\"json\"}");
+    ASSERT_NOT_NULL(response);
+    inner = extract_text_content(response);
+    ASSERT_NOT_NULL(inner);
+    ASSERT_NOT_NULL(strstr(inner, "\"pattern_mode\":\"literal\""));
+    ASSERT_NOT_NULL(strstr(inner, "\"total\":0"));
+    ASSERT_NOT_NULL(strstr(inner, "\"warning\":"));
     free(inner); free(response);
     cbm_mcp_server_free(srv);
     cleanup_snippet_dir(tmp);
@@ -29599,6 +29689,7 @@ SUITE(mcp) {
     RUN_TEST(tool_ingest_traces_stores_observed_calls);
     RUN_TEST(tool_check_index_coverage_finds_path_beyond_status_cap);
     RUN_TEST(tool_check_index_coverage_reports_truncation_marker_issue963);
+    RUN_TEST(tool_check_index_coverage_summary_aggregates_only_complete_unrelated_scope_rows);
     RUN_TEST(tool_check_index_coverage_reports_paths_scopes_and_ranges);
     RUN_TEST(tool_check_index_coverage_exact_symbol_scope);
     RUN_TEST(tool_check_index_coverage_pages_exact_paths_and_restores_raw_diagnostics);
