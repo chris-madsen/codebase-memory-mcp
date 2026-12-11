@@ -1057,6 +1057,12 @@ Use `diagnostics=none` or `full` for unaggregated scope rows.
 
 `MENTIONS` links a documented definition to the code its doc comment references (C# `<see cref>`, `<seealso cref>`, `<exception cref>`, `<inheritdoc cref>`), one edge per pair with `via`, `syntax`, `tier` (`exact` or `unique`), first `line` and `count`. A reference is bound only when it names exactly one definition under the language's own lookup rules; the rest are counted by reason in `index_status` under `doc_links` (samples with `diagnostics='full'`).
 
+### Bounded verified source checks
+
+`trace_path(include_source=true)` may include `verified_root_source` for a single root whose complete indexed body is at most 80 lines and 2400 bytes. Its range is `resolved_start_line`–`resolved_end_line`. `recorded_rows_complete=true` means all recorded rows for the requested depth and directions are present in this response, **not** that dynamic or unresolved calls are complete. Unknown totals are coverage gaps; use targeted source checks rather than repeating the same trace. Follow actual continuation cursors when present.
+
+`search_code(mode=lines, context=4)` adds optional hash-verified `source_context` windows around the matching rows (up to 8 lines on each side). Each window identifies its match by `row_offset` and reports its real start/end lines; context does not affect match counts or pagination. Unavailable, changed or oversized context is marked `source_context_partial`; raw matches remain available. Use a narrow regex and actual returned file paths. `path_filter` is a regex, `file_pattern` a glob.
+
 ### Qualified Names
 
 `get_code_snippet` accepts an exact returned qualified name or unique short name. Do not construct QNs from file paths. Auto source previews default to 1200 estimated output tokens (outline pages: 2500); use `start_line` and `max_lines` for specific source ranges, including large containers, or opt into `source_mode=full`. A start line outside the symbol range is rejected instead of silently rereading its beginning. Explicit outline/full modes and continuation fields remain available.
