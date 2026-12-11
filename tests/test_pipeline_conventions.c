@@ -618,8 +618,160 @@ TEST(pipeline_conventions_spilled_collect_failure_preserves_generation) {
     ASSERT_EQ(rc, CBM_PIPELINE_ABORT_PRESERVE_DB); ASSERT_TRUE(preserved); ASSERT_TRUE(recovery); PASS();
 }
 
+/* A local tRPC router factory is a CALLS target, not a client procedure.
+ * The Express registration is still a route with both resolver widths. */
+static int pc_trpc_factory_route_case(bool parallel) {
+    pc_env_t env;
+    pc_fixture_t f = {0};
+    bool setup = pc_env_begin(&env, parallel) && pc_fixture_open(&f, parallel);
+    bool written = setup && pc_source_write(&f, "init.ts",
+        "export function createTRPCRouter(defs: unknown) { return defs; }\n") &&
+        pc_source_write(&f, "routers.ts",
+        "import { createTRPCRouter } from './init';\n"
+        "export function buildRouter() { return createTRPCRouter({ greeting: 1 }); }\n") &&
+        pc_source_write(&f, "server.ts",
+        "import express from 'express';\n"
+        "function handler(req: unknown, res: unknown) { return 1; }\n"
+        "export function mount() {\n"
+        "  const app = express();\n"
+        "  app.get('/hello', handler);\n"
+        "  return app;\n"
+        "}\n");
+    bool ran = written && pc_run(&f, CBM_MODE_FULL, false, 0, NULL, NULL, NULL) == 0;
+    cbm_store_t *store = ran ? cbm_store_open_path_query(f.db) : NULL;
+    cbm_node_t caller = {0}, factory = {0}, mount = {0}, route = {0};
+    bool correct = store &&
+        pc_node(store, PC_PROJECT ".routers.buildRouter", "buildRouter", "routers.ts", NULL, &caller) &&
+        pc_node(store, PC_PROJECT ".init.createTRPCRouter", "createTRPCRouter", "init.ts", NULL, &factory) &&
+        pc_node(store, PC_PROJECT ".server.mount", "mount", "server.ts", NULL, &mount) &&
+        pc_node(store, "__route__GET__/hello", "/hello", "", NULL, &route) &&
+        pc_call(store, caller.id, factory.id) && pc_call(store, mount.id, route.id) &&
+        cbm_store_count_edges_by_type(store, PC_PROJECT, "TRPC_CALLS") == 0;
+    cbm_node_free_fields(&caller);
+    cbm_node_free_fields(&factory);
+    cbm_node_free_fields(&mount);
+    cbm_node_free_fields(&route);
+    if (store) cbm_store_close(store);
+    bool cleanup = pc_close(&f, &env);
+    ASSERT_TRUE(setup); ASSERT_TRUE(written); ASSERT_TRUE(ran);
+    ASSERT_TRUE(correct); ASSERT_TRUE(cleanup);
+    PASS();
+}
+TEST(pipeline_conventions_trpc_factory_sequential) {
+    return pc_trpc_factory_route_case(false);
+}
+TEST(pipeline_conventions_trpc_factory_parallel) {
+    return pc_trpc_factory_route_case(true);
+}
+
+/* Flask's documented rule/view_func keywords must resolve identically
+ * through both resolver widths, including the handler binding. */
+static int pc_keyword_route_case(bool parallel) {
+    pc_env_t env;
+    pc_fixture_t f = {0};
+    bool setup = pc_env_begin(&env, parallel) && pc_fixture_open(&f, parallel);
+    bool written = setup && pc_source_write(&f, "server.py",
+        "from flask import Flask\n"
+        "def handler():\n"
+        "    return 'ok'\n"
+        "def mount():\n"
+        "    app = Flask(__name__)\n"
+        "    app.add_url_rule(rule='/audit/keyword', view_func=handler)\n"
+        "    return app\n");
+    bool ran = written && pc_run(&f, CBM_MODE_FULL, false, 0, NULL, NULL, NULL) == 0;
+    cbm_store_t *store = ran ? cbm_store_open_path_query(f.db) : NULL;
+    cbm_node_t mount = {0}, route = {0}, handler = {0};
+    bool has_route = store &&
+        pc_node(store, PC_PROJECT ".server.mount", "mount", "server.py", NULL, &mount) &&
+        pc_node(store, PC_PROJECT ".server.handler", "handler", "server.py", NULL, &handler) &&
+        pc_node(store, "__route__ANY__/audit/keyword", "/audit/keyword", "", NULL, &route) &&
+        pc_call(store, mount.id, route.id);
+    cbm_edge_t *edges = NULL;
+    int count = 0;
+    bool handles = false;
+    if (has_route && cbm_store_find_edges_by_source_type(store, handler.id, "HANDLES", &edges,
+                                                         &count) == CBM_STORE_OK) {
+        for (int i = 0; i < count; i++)
+            handles |= edges[i].target_id == route.id;
+    }
+    printf("  [keyword route %s] CALLS=%d HANDLES=%d\n",
+           parallel ? "parallel" : "sequential", has_route, handles);
+    cbm_store_free_edges(edges, count);
+    cbm_node_free_fields(&mount);
+    cbm_node_free_fields(&route);
+    cbm_node_free_fields(&handler);
+    if (store) cbm_store_close(store);
+    bool cleanup = pc_close(&f, &env);
+    ASSERT_TRUE(setup); ASSERT_TRUE(written); ASSERT_TRUE(ran);
+    ASSERT_TRUE(has_route); ASSERT_TRUE(handles); ASSERT_TRUE(cleanup);
+    PASS();
+}
+TEST(pipeline_conventions_keyword_route_sequential) {
+    return pc_keyword_route_case(false);
+}
+TEST(pipeline_conventions_keyword_route_parallel) {
+    return pc_keyword_route_case(true);
+}
+
+/* Persisted graph edges from each prior semantic version require one rebuild. */
+static int pc_semantic_index_rebuilds_once(int prior_version) {
+    pc_env_t env;
+    pc_fixture_t f = {0};
+    bool setup = pc_env_begin(&env, false) && pc_fixture_open(&f, false);
+    bool initial = setup && pc_source_write(&f, "unit.c", pc_source) &&
+                   pc_run(&f, CBM_MODE_FAST, false, 0, NULL, NULL, NULL) == 0;
+
+    cbm_store_t *store = initial ? cbm_store_open_path(f.db) : NULL;
+    cbm_coverage_row_t *rows = NULL;
+    int count = 0;
+    cbm_coverage_meta_t metadata = {0};
+    bool stale = store && cbm_store_coverage_get(store, PC_PROJECT, &rows, &count) == CBM_STORE_OK &&
+                 cbm_store_coverage_meta_get(store, PC_PROJECT, &metadata) == CBM_STORE_OK;
+    if (stale) {
+        metadata.coverage_version = prior_version;
+        stale = cbm_store_coverage_replace_ex(store, PC_PROJECT, rows, count, &metadata) ==
+                CBM_STORE_OK;
+    }
+    cbm_store_free_coverage(rows, count);
+    cbm_store_coverage_meta_clear(&metadata);
+    if (store) cbm_store_close(store);
+
+    cbm_incremental_route_t migrated = CBM_INCREMENTAL_ROUTE_NONE;
+    cbm_incremental_route_t repeated = CBM_INCREMENTAL_ROUTE_NONE;
+    bool rebuilt = stale && pc_run(&f, CBM_MODE_FAST, false, 0, NULL, NULL, &migrated) == 0;
+    bool noop = rebuilt && pc_run(&f, CBM_MODE_FAST, false, 0, NULL, NULL, &repeated) == 0;
+    store = noop ? cbm_store_open_path_query(f.db) : NULL;
+    cbm_coverage_meta_t current = {0};
+    bool version_ok = store && cbm_store_coverage_meta_get(store, PC_PROJECT, &current) ==
+                               CBM_STORE_OK && current.coverage_version ==
+                               CBM_SEMANTIC_INDEX_VERSION;
+    cbm_store_coverage_meta_clear(&current);
+    if (store) cbm_store_close(store);
+    bool cleanup = pc_close(&f, &env);
+    ASSERT_TRUE(setup); ASSERT_TRUE(initial); ASSERT_TRUE(stale);
+    ASSERT_TRUE(rebuilt); ASSERT_TRUE(noop); ASSERT_TRUE(version_ok);
+    ASSERT_EQ(migrated, CBM_INCREMENTAL_ROUTE_FORCED_FULL);
+    ASSERT_EQ(repeated, CBM_INCREMENTAL_ROUTE_NOOP);
+    ASSERT_TRUE(cleanup);
+    PASS();
+}
+
+TEST(pipeline_conventions_v28_semantic_index_rebuilds_once) {
+    return pc_semantic_index_rebuilds_once(28);
+}
+
+TEST(pipeline_conventions_v29_semantic_index_rebuilds_once) {
+    return pc_semantic_index_rebuilds_once(29);
+}
+
 SUITE(pipeline_conventions) {
     pc_init_status = cbm_init();
+    RUN_TEST(pipeline_conventions_v28_semantic_index_rebuilds_once);
+    RUN_TEST(pipeline_conventions_v29_semantic_index_rebuilds_once);
+    RUN_TEST(pipeline_conventions_keyword_route_sequential);
+    RUN_TEST(pipeline_conventions_keyword_route_parallel);
+    RUN_TEST(pipeline_conventions_trpc_factory_sequential);
+    RUN_TEST(pipeline_conventions_trpc_factory_parallel);
     RUN_TEST(pipeline_conventions_serial_roles_qns_and_calls);
     RUN_TEST(pipeline_conventions_parallel_roles_qns_and_calls);
     RUN_TEST(pipeline_conventions_config_only_change_rebuilds_same_source);

@@ -670,7 +670,14 @@ static bool parse_hop_range(parser_t *p, int *min_hops, int *max_hops) {
         /* * alone = unbounded */
         return true;
     }
-    return !check(p, TOK_NUMBER) || parse_hop_bound(p, max_hops);
+    if (check(p, TOK_NUMBER) && !parse_hop_bound(p, max_hops)) {
+        return false;
+    }
+    if (*max_hops != 0 && *min_hops > *max_hops) {
+        snprintf(p->error, sizeof(p->error), "minimum hop bound exceeds maximum");
+        return false;
+    }
+    return true;
 }
 
 /* Parse relationship type list after ':' inside brackets. Returns -1 on error. */

@@ -372,6 +372,18 @@ TEST(cypher_parse_rejects_invalid_explicit_hop_bounds) {
     PASS();
 }
 
+TEST(cypher_parse_rejects_reversed_hop_range) {
+    cbm_query_t *q = NULL;
+    char *err = NULL;
+    int rc = cbm_cypher_parse("MATCH (a)-[:CALLS*5..2]->(b) RETURN b", &q, &err);
+    bool diagnostic = err && strstr(err, "minimum hop bound exceeds maximum") != NULL;
+    free(err);
+    cbm_query_free(q);
+    ASSERT_EQ(rc, -1);
+    ASSERT_TRUE(diagnostic);
+    PASS();
+}
+
 TEST(cypher_parse_preserves_positive_and_omitted_hop_bounds) {
     static const struct {
         const char *query;
@@ -6748,6 +6760,7 @@ SUITE(cypher) {
     RUN_TEST(cypher_parse_variable_length);
     RUN_TEST(cypher_parse_variable_length_unbounded);
     RUN_TEST(cypher_parse_rejects_invalid_explicit_hop_bounds);
+    RUN_TEST(cypher_parse_rejects_reversed_hop_range);
     RUN_TEST(cypher_parse_preserves_positive_and_omitted_hop_bounds);
     RUN_TEST(cypher_parse_multiple_edge_types);
     RUN_TEST(cypher_parse_where_clause);
