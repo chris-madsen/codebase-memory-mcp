@@ -741,6 +741,7 @@ const cbm_gbuf_node_t *cbm_pipeline_file_node(const cbm_gbuf_t *gbuf, const char
  * a strictly evidenced fallback, never an unrelated project-wide guess. */
 bool cbm_pxc_direct_named_import_proven(const cbm_gbuf_t *gbuf, const char *project,
                                         const char *rel, const char *local_name,
+                                        const CBMImportArray *bindings,
                                         const char *candidate_qn);
 
 /* Transcode an ObjectScript Studio Export XML file and compose every generated
