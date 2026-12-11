@@ -3322,9 +3322,10 @@ static void resolve_call_at(TSLSPContext *ctx, TSNode call_node) {
         if (owner) {
             const char *target = cbm_scope_lookup_callable(ctx->current_scope, name);
             if (target == ts_cjs_process_import_marker) {
-                /* The native SPAWNS classifier checks the extracted module import;
-                 * no project CALLS target is asserted here. */
-                ts_emit_unresolved_call_at(ctx, name, "external_process_import", call_node);
+                /* Proven external Node API: the native SPAWNS classifier owns
+                 * its edge. Neither invent a project CALLS target nor record
+                 * a bogus unresolved lexical callback. */
+                return;
             } else if (target) {
                 /* A module's own const function keeps the established direct
                  * call strategy; only an actual alias needs the source leaf. */
