@@ -667,7 +667,8 @@ static const tool_def_t TOOLS[] = {
      "Read search_graph symbol. auto bounds source/outlines large containers; full up to 500 "
      "lines. Page source/outline; coverage_note marks gaps.",
      "{\"type\":\"object\",\"properties\":{\"qualified_name\":{\"type\":\"string\",\"description\":"
-     "\"search_graph qn, or short name.\"},\"project\":{"
+     "\"Exact full QN from search_graph; in groups join nonempty qn_prefix and row name. "
+     "Never pass the prefix alone.\"},\"project\":{"
      "\"type\":\"string\"},\"include_neighbors\":{"
      "\"type\":\"boolean\",\"default\":false},"
      "\"source_mode\":{\"type\":\"string\",\"enum\":[\"auto\",\"full\",\"outline\"],"
@@ -751,7 +752,8 @@ static const tool_def_t TOOLS[] = {
      "\"mode\":{\"type\":\"string\","
      "\"enum\":[\"compact\",\"full\",\"files\"],\"default\":\"compact\"},"
      "\"context\":{\"type\":\"integer\",\"default\":0,\"minimum\":0,\"maximum\":200},"
-     "\"regex\":{\"type\":\"boolean\",\"default\":false},"
+     "\"regex\":{\"type\":\"boolean\",\"default\":false,\"description\":\"Literal by default; "
+     "set true for regex alternation, anchors or escaped metacharacters.\"},"
      "\"debug\":{\"type\":\"boolean\",\"default\":false,"
      "\"description\":\"Add scope_ms/scan_ms/enrich_ms phase timings.\"},"
      "\"limit\":{\"type\":\"integer\","
@@ -805,7 +807,8 @@ static const tool_def_t TOOLS[] = {
 
     {"check_index_coverage",
      "Best-effort exact-path/scope coverage and freshness; needs paths/scopes. "
-     "Full diagnostics adds raw detail; clean is not proof of completeness.",
+     "Default diagnostics=none retains actionable coverage; full adds raw detail only when needed. "
+     "Clean is not proof of completeness.",
      "{\"type\":\"object\",\"properties\":{"
      "\"project\":{\"type\":\"string\"},"
      "\"paths\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"maxItems\":128},"
@@ -5388,7 +5391,9 @@ static void emit_search_results_tree_json(yyjson_mut_doc *doc, yyjson_mut_val *r
         const cbm_search_result_t *sr = &out->results[i];
         const char *qn = sr->node.qualified_name ? sr->node.qualified_name : "";
         const char *file = sr->node.file_path ? sr->node.file_path : "";
-        size_t plen = sg_qn_prefix_len(qn, sr->node.name);
+        /* A singleton has no shared prefix to compress. Preserve the grouped
+         * JSON contract, but make the exact QN directly copyable. */
+        size_t plen = returned == 1 ? 0 : sg_qn_prefix_len(qn, sr->node.name);
         bool same_group = previous_prefix && strlen(previous_prefix) == plen &&
                           memcmp(previous_prefix, qn, plen) == 0 && previous_file &&
                           strcmp(previous_file, file) == 0;

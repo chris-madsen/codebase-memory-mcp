@@ -432,7 +432,8 @@ static char *ha_format_context(const char *envelope, const char *token, bool *is
     }
     /* json-tree shape: {total, cols, groups:[{qn_prefix, file,
      * rows:[[name,label,lines,in,out],...]}]}. The full qualified name is
-     * qn_prefix + "." + row[0]; label is row[1]; file lives on the group. */
+     * row[0] when qn_prefix is empty, otherwise qn_prefix + "." + row[0];
+     * label is row[1]; file lives on the group. */
     yyjson_val *iroot = yyjson_doc_get_root(idoc);
     yyjson_val *groups = yyjson_obj_get(iroot, "groups");
     size_t nres = 0;
@@ -1784,8 +1785,9 @@ static char *ha_lifecycle_json_from_root(cbm_mcp_server_t *srv, yyjson_val *root
                                : "";
     const char *guidance =
         "Router: scout=Tier 1 quick, verify=Tier 2 verification, auditor=Tier 3 full graph verification. "
-        "Coverage: call check_index_coverage for all evidence paths; for symbol traces pass exact QNs "
-        "in symbols. Omit symbols for full-file diagnostics; add relevant scopes for negative or "
+        "Coverage: call check_index_coverage for all graph evidence paths; for symbol traces pass "
+        "exact full QNs in symbols. Use default diagnostics=none unless raw detail is needed. "
+        "Omit symbols for full-file diagnostics; add relevant scopes for negative or "
         "exhaustive claims. Read/grep missed ranges or scope and qualify incomplete results; clean "
         "is not proof of completeness. Use search_graph for symbols, trace_path for calls, "
         "get_code_snippet for source, query_graph/get_architecture for broader structure; "

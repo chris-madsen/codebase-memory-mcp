@@ -3166,14 +3166,13 @@ TEST(tool_search_graph_empty_hint_describes_combined_filters_issue1366) {
                 ASSERT_EQ(yyjson_arr_size(groups), cases[c].total);
                 if (cases[c].total == 1) {
                     yyjson_val *group = yyjson_arr_get(groups, 0);
-                    ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(group, "qn_prefix")),
-                                  "hint1366.src");
+                    ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(group, "qn_prefix")), "");
                     ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(group, "file")), "src/entry.c");
                     yyjson_val *rows = yyjson_obj_get(group, "rows");
                     ASSERT_TRUE(yyjson_is_arr(rows));
                     ASSERT_EQ(yyjson_arr_size(rows), 1);
                     yyjson_val *row = yyjson_arr_get(rows, 0);
-                    ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(row, 0)), "entry");
+                    ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(row, 0)), "hint1366.src.entry");
                     ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(row, 1)), "Function");
                 }
                 if (cases[c].hint) {
@@ -3324,6 +3323,42 @@ TEST(tool_search_graph_grouped_dotless_qn_round_trips) {
     }
     ASSERT_STR_EQ(reconstructed, qualified_name);
 
+    yyjson_doc_free(doc);
+    free(json);
+    free(response);
+    cbm_node_t callable = {.project = project,
+                           .label = "Function",
+                           .name = "normalize",
+                           .qualified_name = "search-dotless-qn.src.normalize.normalize",
+                           .file_path = "src/normalize.ts",
+                           .start_line = 11,
+                           .end_line = 19};
+    cbm_node_t module = {.project = project,
+                         .label = "Module",
+                         .name = "src/normalize.ts",
+                         .qualified_name = "search-dotless-qn.src.normalize",
+                         .file_path = "src/normalize.ts",
+                         .start_line = 1,
+                         .end_line = 30};
+    ASSERT_GT(cbm_store_upsert_node(store, &module), 0);
+    ASSERT_GT(cbm_store_upsert_node(store, &callable), 0);
+    response = cbm_mcp_handle_tool(
+        srv, "search_graph",
+        "{\"project\":\"search-dotless-qn\",\"name_pattern\":\"^normalize$\",\"format\":\"json\"}");
+    json = extract_text_content(response);
+    ASSERT_NOT_NULL(json);
+    doc = yyjson_read(json, strlen(json), 0);
+    ASSERT_NOT_NULL(doc);
+    root = yyjson_doc_get_root(doc);
+    groups = yyjson_obj_get(root, "groups");
+    ASSERT_EQ(yyjson_arr_size(groups), 1);
+    group = yyjson_arr_get_first(groups);
+    ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(group, "qn_prefix")), "");
+    rows = yyjson_obj_get(group, "rows");
+    ASSERT_EQ(yyjson_arr_size(rows), 1);
+    yyjson_val *row = yyjson_arr_get_first(rows);
+    ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(row, 0)), callable.qualified_name);
+    ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(row, 1)), "Function");
     yyjson_doc_free(doc);
     free(json);
     free(response);
