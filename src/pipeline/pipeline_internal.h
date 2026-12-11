@@ -1921,7 +1921,8 @@ int cbm_pipeline_build_fresh_semantic_manifest(cbm_pipeline_t *p, const char *pr
  *  28: share URL-argument service inference across sequential and parallel resolution.
  * The unresolved-call coverage threshold remains independent. */
 /* v29: route/tRPC migration (#17); v30: shared keyword route resolution. */
-enum { CBM_SEMANTIC_INDEX_VERSION = 30 };
+/* v31: resolve nested JS/TS doc-links using canonical callable occurrences. */
+enum { CBM_SEMANTIC_INDEX_VERSION = 31 };
 
 typedef struct {
     cbm_gbuf_t *gbuf;
