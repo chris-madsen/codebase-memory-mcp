@@ -1790,7 +1790,7 @@ static char *ha_lifecycle_json_from_root(cbm_mcp_server_t *srv, yyjson_val *root
         "Omit symbols for full-file diagnostics; add relevant scopes for negative or "
         "exhaustive claims. Read/grep missed ranges or scope and qualify incomplete results; clean "
         "is not proof of completeness. Use search_graph for symbols, trace_path for calls, "
-        "get_code_snippet for source, query_graph/get_architecture for broader structure; "
+        "get_code_snippet for targeted source; trace only requested roots, verify neighbor edges narrowly; query_graph/get_architecture for structure; "
         "grep, glob, file reads for literals, configs, non-code and verification.";
     if (project && !drop_ancestor) {
         char safe_project[HA_METADATA_CAP];

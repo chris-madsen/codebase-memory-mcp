@@ -10404,7 +10404,7 @@ TEST(tool_trace_budget_drops_huge_optional_args_before_graph_row) {
     }
     yyjson_val *omitted = yyjson_obj_get(root, "omitted_optional_fields");
     ASSERT_NOT_NULL(omitted);
-    ASSERT_EQ(yyjson_arr_size(omitted), 8);
+    ASSERT_EQ(yyjson_arr_size(omitted), 9);
     ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(omitted, 0)), "risk");
     ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(omitted, 1)), "args");
     ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(omitted, 2)), "strategy");
@@ -10413,6 +10413,7 @@ TEST(tool_trace_budget_drops_huge_optional_args_before_graph_row) {
     ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(omitted, 5)), "edge_type");
     ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(omitted, 6)), "site_line");
     ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(omitted, 7)), "site_file");
+    ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(omitted, 8)), "site_callee");
     yyjson_doc_free(doc);
 
     free(inner);
@@ -10908,7 +10909,7 @@ TEST(tool_trace_path_evidence_is_opt_in_and_class_mapped) {
     yyjson_val *ev_callees = yyjson_obj_get(ev_root, "callees");
     yyjson_val *ev_cols = ev_callees ? yyjson_obj_get(ev_callees, "cols") : NULL;
     ASSERT_NOT_NULL(ev_cols);
-    ASSERT_EQ(yyjson_arr_size(ev_cols), 8);
+    ASSERT_EQ(yyjson_arr_size(ev_cols), 9);
     ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(ev_cols, 0)), "name");
     ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(ev_cols, 1)), "hop");
     ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(ev_cols, 2)), "strategy");
@@ -10917,6 +10918,7 @@ TEST(tool_trace_path_evidence_is_opt_in_and_class_mapped) {
     ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(ev_cols, 5)), "edge_type");
     ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(ev_cols, 6)), "site_line");
     ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(ev_cols, 7)), "site_file");
+    ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(ev_cols, 8)), "site_callee");
     yyjson_val *ev_row = trace_grouped_row_named(ev_callees, "target", NULL);
     ASSERT_NOT_NULL(ev_row);
     ASSERT_EQ(yyjson_arr_size(ev_row), yyjson_arr_size(ev_cols));
@@ -10928,6 +10930,7 @@ TEST(tool_trace_path_evidence_is_opt_in_and_class_mapped) {
     ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(ev_row, 5)), "CALLS");
     ASSERT_TRUE(yyjson_is_null(yyjson_arr_get(ev_row, 6)));
     ASSERT_TRUE(yyjson_is_null(yyjson_arr_get(ev_row, 7)));
+    ASSERT_TRUE(yyjson_is_null(yyjson_arr_get(ev_row, 8)));
     ASSERT_NULL(strstr(ev_json_txt, "lsp_trait_dispatch"));
     yyjson_doc_free(ev_doc);
     free(ev_json_txt);
@@ -11363,7 +11366,7 @@ TEST(tool_trace_path_edge_details_use_canonical_predecessor) {
          .target_id = root_id,
          .type = "CALLS",
          .properties_json = "{\"args\":[{\"e\":\"correct\"}],"
-                            "\"strategy\":\"lsp_trait_dispatch\",\"confidence\":0.9,\"line\":4}"},
+                            "\"strategy\":\"lsp_trait_dispatch\",\"confidence\":0.9,\"line\":4,\"callee\":\"rootAlias\"}"},
         {.project = project,
          .source_id = outer_id,
          .target_id = caller_id,
@@ -11402,6 +11405,8 @@ TEST(tool_trace_path_edge_details_use_canonical_predecessor) {
     ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(row, 6)), "CALLS");
     ASSERT_EQ(yyjson_get_int(yyjson_arr_get(row, 7)), 4);
     ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(row, 8)), caller.file_path);
+    ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(row, 9)), "rootAlias");
+    ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(doc), "resolved_qn")), root.qualified_name);
     ASSERT_EQ(yyjson_get_int(yyjson_obj_get(yyjson_doc_get_root(doc), "recorded_direct_callers")), 2);
     yyjson_val *outer_row = trace_grouped_row_named(callers, "outer", NULL);
     ASSERT_NOT_NULL(outer_row);
@@ -11526,7 +11531,7 @@ TEST(tool_trace_path_evidence_columns_align_across_optional_modes) {
     ASSERT_NOT_NULL(cols);
     static const char *const expected_cols[] = {"name",     "hop",        "risk", "test",
                                                 "strategy", "confidence", "args",
-                                                "via_qn", "edge_type", "site_line", "site_file"};
+                                                "via_qn", "edge_type", "site_line", "site_file", "site_callee"};
     ASSERT_EQ(yyjson_arr_size(cols), sizeof(expected_cols) / sizeof(expected_cols[0]));
     for (size_t i = 0; i < sizeof(expected_cols) / sizeof(expected_cols[0]); i++) {
         ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(cols, i)), expected_cols[i]);
@@ -11581,7 +11586,7 @@ TEST(tool_trace_path_evidence_columns_align_across_optional_modes) {
         "\"risk_labels\":true,\"include_tests\":true,\"include_evidence\":true}");
     inner = extract_text_content(response);
     ASSERT_NOT_NULL(inner);
-    ASSERT_NOT_NULL(strstr(inner, "(cols: qn hop risk test strategy confidence via_qn edge_type site_line site_file)"));
+    ASSERT_NOT_NULL(strstr(inner, "(cols: qn hop risk test strategy confidence via_qn edge_type site_line site_file site_callee)"));
     ASSERT_NOT_NULL(strstr(inner, "ev-align.src.target 1 CRITICAL false lsp 0.95"));
     ASSERT_NOT_NULL(strstr(inner, "dotless_target 1 CRITICAL true heuristic 0.5"));
     free(inner);
@@ -11595,7 +11600,7 @@ TEST(tool_trace_path_evidence_columns_align_across_optional_modes) {
         "\"mode\":\"data_flow\",\"include_tests\":true,\"include_evidence\":true}");
     inner = extract_text_content(response);
     ASSERT_NOT_NULL(inner);
-    ASSERT_NOT_NULL(strstr(inner, "(cols: qn hop test strategy confidence args via_qn edge_type site_line site_file)"));
+    ASSERT_NOT_NULL(strstr(inner, "(cols: qn hop test strategy confidence args via_qn edge_type site_line site_file site_callee)"));
     ASSERT_NOT_NULL(strstr(inner, "lsp 0.95"));
     ASSERT_NOT_NULL(strstr(inner, "heuristic 0.5"));
     free(inner);
@@ -11609,7 +11614,7 @@ TEST(tool_trace_path_evidence_columns_align_across_optional_modes) {
         "\"include_tests\":true,\"include_evidence\":true}");
     inner = extract_text_content(response);
     ASSERT_NOT_NULL(inner);
-    ASSERT_NOT_NULL(strstr(inner, "(cols: qn hop test strategy confidence via_qn edge_type site_line site_file)"));
+    ASSERT_NOT_NULL(strstr(inner, "(cols: qn hop test strategy confidence via_qn edge_type site_line site_file site_callee)"));
     ASSERT_NOT_NULL(strstr(inner, "ev-align.src.target 1 false lsp 0.95"));
     ASSERT_NOT_NULL(strstr(inner, "dotless_target 1 true heuristic 0.5"));
     ASSERT_NULL(strstr(inner, "qn = group prefix"));
@@ -11674,7 +11679,7 @@ TEST(tool_trace_path_evidence_columns_match_header_issue1542) {
     yyjson_val *cols = yyjson_obj_get(callees, "cols");
     ASSERT_NOT_NULL(cols);
     static const char *want[] = {"name", "hop", "strategy", "confidence", "args",
-                                 "via_qn", "edge_type", "site_line", "site_file"};
+                                 "via_qn", "edge_type", "site_line", "site_file", "site_callee"};
     ASSERT_EQ(yyjson_arr_size(cols), sizeof(want) / sizeof(want[0]));
     for (size_t i = 0; i < sizeof(want) / sizeof(want[0]); i++) {
         ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(cols, i)), want[i]);
@@ -11702,7 +11707,7 @@ TEST(tool_trace_path_evidence_columns_match_header_issue1542) {
         }
     }
     ASSERT_NOT_NULL(hop1);
-    ASSERT_EQ((int)yyjson_arr_size(hop1), 9);
+    ASSERT_EQ((int)yyjson_arr_size(hop1), 10);
     ASSERT_TRUE(yyjson_is_str(yyjson_arr_get(hop1, 2)));
     ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(hop1, 2)), "lsp");
     ASSERT_TRUE(yyjson_is_num(yyjson_arr_get(hop1, 3)));
