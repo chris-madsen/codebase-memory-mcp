@@ -570,8 +570,8 @@ static const tool_def_t TOOLS[] = {
      "},\"required\":[\"repo_path\"]}"},
 
     {"search_graph",
-     "Find symbols by BM25, name/QN regex or semantic_query. Rows include "
-     "QN/file/lines and degree (CALLS/USAGE/CALL_REFERENCE/INHERITS/IMPLEMENTS). "
+     "Find symbols via BM25 query, regex name/qn filters, or semantic_query. "
+     "Rows keep qn/file/lines and in/out over CALLS/USAGE/CALL_REFERENCE/INHERITS/IMPLEMENTS. "
      "Known symbol: trace/snippet directly; anchored name_pattern for discovery.",
      "{\"type\":\"object\",\"properties\":{\"project\":{\"type\":\"string\"},"
      "\"query\":{\"type\":\"string\",\"description\":\"BM25 full-text. Without label, Variable, "
@@ -716,7 +716,7 @@ static const tool_def_t TOOLS[] = {
      "\"additionalProperties\":false}"},
 
     {"get_architecture",
-     "Static architecture; poll pending jobs. include_behavior_evidence: indexed arguments, parameters, return types; not runtime/dataflow.",
+     "Static architecture; poll pending jobs. include_behavior_evidence=true: indexed call arguments, parameter declarations, return types; not full dataflow or runtime traces.",
      /* The aspects enum mirrors VALID_ASPECTS (see aspect_is_valid) — update both together. */
      "{\"type\":\"object\",\"properties\":{\"project\":{\"type\":\"string\"},\"path\":{\"type\":"
      "\"string\",\"description\":\"Directory prefix.\"},"
@@ -7706,13 +7706,16 @@ static char *handle_check_index_coverage(cbm_mcp_server_t *srv, const char *args
         if (count > 0 && count <= 5000)
             symbols = cbm_ht_create((uint32_t)count);
         bool valid = symbols != NULL;
+        bool invalid_qn = false;
+        bool lookup_failed = false;
         size_t i, max;
         yyjson_val *entry;
         if (valid) {
             yyjson_arr_foreach(symbol_args, i, max, entry) {
                 const char *qn = yyjson_get_str(entry);
                 cbm_node_t node = {0};
-                if (!qn || !qn[0]) {
+                if (!qn || !qn[0] || yyjson_get_len(entry) != strlen(qn)) {
+                    invalid_qn = true;
                     valid = false;
                     break;
                 }
@@ -7727,6 +7730,7 @@ static char *handle_check_index_coverage(cbm_mcp_server_t *srv, const char *args
                     break;
                 }
                 if (symbol_rc != CBM_STORE_OK) {
+                    lookup_failed = true;
                     valid = false;
                     break;
                 }
@@ -7763,7 +7767,11 @@ static char *handle_check_index_coverage(cbm_mcp_server_t *srv, const char *args
             for (size_t i = 0; infer_paths && i < path_count; i++)
                 free(derived_paths[i]);
             char message[CBM_SZ_1K];
-            if (unresolved_count) {
+            if (lookup_failed) {
+                snprintf(message, sizeof(message), "Exact QN lookup failed in the index; retry or repair the index.");
+            } else if (invalid_qn) {
+                snprintf(message, sizeof(message), "symbols requires nonempty exact qualified name strings without embedded NULs");
+            } else if (unresolved_count) {
                 snprintf(message, sizeof(message),
                          "Unresolved exact QN: %.512s. Supply explicit paths/scopes or a QN returned by search_graph/trace_path.",
                          strlen(unresolved_symbols[0]) <= 512 ? unresolved_symbols[0]
