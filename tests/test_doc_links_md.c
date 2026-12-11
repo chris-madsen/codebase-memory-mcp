@@ -1229,6 +1229,30 @@ static void md_adr_props(const char *db, const char *file, char *out, size_t cap
     sqlite3_close(h);
 }
 
+TEST(doc_links_md_adr_headingless) {
+    char tmp[256];
+    snprintf(tmp, sizeof(tmp), "/tmp/cbm_dlmd_adr_empty_XXXXXX");
+    ASSERT_NOT_NULL(cbm_mkdtemp(tmp));
+    th_write_file(TH_PATH(tmp, "docs/adr/0001-headingless.md"),
+                  "---\n"
+                  "title: Headingless decision\n"
+                  "status: accepted\n"
+                  "date: 2024-03-05\n"
+                  "---\n\n"
+                  "A decision without a section heading.\n");
+    char db[512];
+    snprintf(db, sizeof(db), "%s/adr.db", tmp);
+    ASSERT_EQ(dm_index(tmp, db, NULL), 0);
+    char props[2048];
+    md_adr_props(db, "docs/adr/0001-headingless.md", props, sizeof(props));
+    ASSERT_TRUE(strncmp(props, "ADR-1 ", strlen("ADR-1 ")) == 0);
+    ASSERT_NOT_NULL(strstr(props, "\"title\":\"Headingless decision\""));
+    ASSERT_NOT_NULL(strstr(props, "\"status\":\"accepted\""));
+    ASSERT_NOT_NULL(strstr(props, "\"date\":\"2024-03-05\""));
+    th_cleanup(tmp);
+    PASS();
+}
+
 TEST(doc_links_md_adr) {
     char tmp[256];
     snprintf(tmp, sizeof(tmp), "/tmp/cbm_dlmd_adr_XXXXXX");
@@ -1592,6 +1616,7 @@ SUITE(doc_links_md) {
     RUN_TEST(doc_links_md_member_missing_incremental);
     RUN_TEST(doc_links_md_moved_directory_issue2588);
     RUN_TEST(doc_links_md_adr);
+    RUN_TEST(doc_links_md_adr_headingless);
     RUN_TEST(doc_links_md_adr_label_choice);
     RUN_TEST(doc_links_md_adr_reported);
     RUN_TEST(doc_links_md_name_scope_rules);

@@ -1389,7 +1389,9 @@ void cbm_adr_extract(CBMExtractCtx *ctx) {
                 (adr_head_t){.line = k, .level = level, .title = t, .title_n = tn};
         }
     }
-    qsort(d.heads, (size_t)d.nheads, sizeof(*d.heads), adr_head_cmp);
+    if (d.nheads > 1) {
+        qsort(d.heads, (size_t)d.nheads, sizeof(*d.heads), adr_head_cmp);
+    }
     for (int h = 0; h < d.nheads; h++) {
         if (d.heads[h].level == SKIP_ONE) {
             d.title_head = h;
