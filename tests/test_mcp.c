@@ -7686,6 +7686,29 @@ TEST(tool_check_index_coverage_exact_symbol_scope) {
     ASSERT_NOT_NULL(strstr(inner, "Unresolved exact QN: symbol-coverage.missing"));
     free(inner);
     free(result);
+
+    /* A missing QN must not mask a later invalid argument. Embedded NUL
+     * strings must not match only their valid prefix in SQLite. */
+    result = cbm_mcp_handle_tool(srv, "check_index_coverage",
+        "{\"project\":\"symbol-coverage\",\"paths\":[\"service.ts\"],"
+        "\"symbols\":[\"symbol-coverage.missing\",7],\"format\":\"json\"}");
+    ASSERT_NOT_NULL(result);
+    inner = extract_text_content(result);
+    ASSERT_NOT_NULL(inner);
+    ASSERT_NOT_NULL(strstr(inner, "symbols requires nonempty exact qualified name strings"));
+    ASSERT_NULL(strstr(inner, "Unresolved exact QN:"));
+    free(inner);
+    free(result);
+
+    result = cbm_mcp_handle_tool(srv, "check_index_coverage",
+        "{\"project\":\"symbol-coverage\",\"paths\":[\"service.ts\"],"
+        "\"symbols\":[\"symbol-coverage.run\\u0000suffix\"],\"format\":\"json\"}");
+    ASSERT_NOT_NULL(result);
+    inner = extract_text_content(result);
+    ASSERT_NOT_NULL(inner);
+    ASSERT_NOT_NULL(strstr(inner, "without embedded NULs"));
+    free(inner);
+    free(result);
     cbm_mcp_server_free(srv);
     PASS();
 }
