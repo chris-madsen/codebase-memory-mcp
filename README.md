@@ -1012,6 +1012,39 @@ Static `CALLS` indexing omits direct self-call edges; traces that include `CALLS
 nodes, so a recursive function can have zero callees. Recursion metadata remains
 visible on continuation pages and when an output budget prevents rows from fitting.
 
+With `include_source=true`, `trace_path` also enables edge evidence and returns
+`verified_callsites` (file, line, source) for canonical CALLS edges on the emitted page.
+Each whole line comes from the same captured bytes checked against the indexed file hash.
+Previews are bounded to 24 lines, 240 bytes per line, eight files of at most 512 KiB,
+and 64 scanned rows; duplicate file/line pairs appear once. Missing or changed hashes,
+unavailable or oversized source, and budget omissions set `callsite_source_partial`.
+For outbound CALLS, the same option includes `unresolved_outbound_callsites`:
+recorded gaps in the traced caller scope (caller QN, file, line, leaf, reason and
+`verified_source` when the indexed hash matches). These are not resolved edges
+or proposed targets. Gaps are bounded to 12 rows and 64 inspected files for
+preview collection, share the eight-file source capture budget, and report
+`unresolved_outbound_callsites_partial` on incomplete, stale or omitted evidence.
+The scope can include the traversal boundary and is not an exhaustive inbound
+or repository-wide coverage check. Empty source in tree output is unverified.
+These are not all callsites or proof of complete graph coverage. Check index coverage
+and read additional source where needed. The default remains unchanged.
+
+Use `search_code(mode="lines", pattern=..., path_filter=..., raw_limit=...)` for
+source verification without graph-ranked symbol bodies. It returns matching file, line
+and source text; `scan_scope` distinguishes indexed files from a filesystem scan.
+It uses the same bounded scanner and path containment as other search modes.
+Page with `raw_offset` (or `next_offset` from the result); long lines include
+`clipped_lines` and byte continuation metadata. The row limit is at most 100.
+Lines mode defaults to regex; set `regex=false` for literal text (other modes remain literal by default). An indexed-file search is not proof of repository-wide
+absence: check coverage and inspect excluded source where material.
+
+In coverage summaries with resolved exact symbols and a current complete catalog, scope
+rows containing only well-formed unresolved sites outside those symbols are counted
+rather than repeated. `scope_recorded_total` counts all original rows, `scope_total`
+counts pageable detail rows. Unknown, malformed, truncated and relevant rows remain.
+Use `diagnostics=none` or `full` for unaggregated scope rows.
+
+
 ## Graph Data Model
 
 ### Node Labels
@@ -1026,7 +1059,7 @@ visible on continuation pages and when an output budget prevents rows from fitti
 
 ### Qualified Names
 
-`get_code_snippet` uses qualified names: `<project>.<path_parts>.<name>`. Use `search_graph` to discover them first.
+`get_code_snippet` accepts an exact returned qualified name or unique short name. Do not construct QNs from file paths. Auto source previews default to 1200 estimated output tokens (outline pages: 2500); use `start_line` and `max_lines` for specific source ranges, including large containers, or opt into `source_mode=full`. A start line outside the symbol range is rejected instead of silently rereading its beginning. Explicit outline/full modes and continuation fields remain available.
 
 ### Supported Cypher (openCypher read subset)
 

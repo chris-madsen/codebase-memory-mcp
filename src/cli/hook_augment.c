@@ -1784,11 +1784,14 @@ static char *ha_lifecycle_json_from_root(cbm_mcp_server_t *srv, yyjson_val *root
                                  "`codebase-memory-mcp cli <tool> --help` lists each tool's flags."
                                : "";
     const char *guidance =
-        "Router: scout=Tier 1 quick, verify=Tier 2 verification, auditor=Tier 3 full graph verification. "
-        "Use search_graph for symbols not yet identified, trace_path for known calls, source read/grep for verification. "
-        "Coverage: check_index_coverage once for material graph evidence (exact symbols, paths; "
-        "scopes for negative/exhaustive claims). Verify relevant missed ranges; qualify gaps. "
-        "Reuse verified source and generation; batch independent checks.";
+        "Router: scout=quick, verify=source checks, auditor=complete scope. "
+        "Use trace_path for calls (requested roots, include_source=true), not secondary hypotheses. "
+        "First round batch trace and root snippet by the same short name (max_lines=80), plus bounded search_code(mode=lines, regex=true). "
+        "No search_graph for that root unless ambiguous. site_callee may be an alias of the canonical target, not a hop; verify imports. "
+        "Reuse verified source; for secondary checks use path-scoped matching lines, then bounded start_line/max_lines only if needed. "
+        "Never construct QNs from paths; cite actual edges at each requested depth with site_file:site_line. "
+        "Coverage: check_index_coverage once; exact QNs in symbols for root and nodes whose next hops are claimed, all evidence paths and relevant scopes. "
+        "Omit symbols for full-file diagnostics. Clean is not proof of completeness; verify missed ranges, qualify gaps, follow pages.";
     if (project && !drop_ancestor) {
         char safe_project[HA_METADATA_CAP];
         ha_sanitize_metadata(project, safe_project, sizeof(safe_project));
