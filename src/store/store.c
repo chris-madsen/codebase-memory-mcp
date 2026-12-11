@@ -3272,7 +3272,7 @@ int cbm_store_find_node_by_qn(cbm_store_t *s, const char *project, const char *q
         return CBM_STORE_OK;
     }
     sqlite3_reset(stmt);
-    return CBM_STORE_NOT_FOUND;
+    return rc == SQLITE_DONE ? CBM_STORE_NOT_FOUND : CBM_STORE_ERR;
 }
 
 int cbm_store_find_node_by_qn_any(cbm_store_t *s, const char *qn, cbm_node_t *out) {
