@@ -316,6 +316,13 @@ static const sp_file_t SP_FILES[] = {
                   "func deploy() { exec.Command(\"kubectl\", \"apply\").Run() }\n"},
     {"launch.js", "const { spawn } = require(\"child_process\");\n"
                   "function start() { spawn(\"node\", [\"server.js\"]); }\n"},
+    {"sync.js", "const { spawnSync } = require(\"node:child_process\");\n"
+                "function syncStart() { spawnSync(\"node\", [\"worker.js\"]); }\n"},
+    {"shadow.js", "const { spawn } = require(\"child_process\");\n"
+                  "function shadow(spawn) { spawn(\"should-not-launch\"); }\n"
+                  "function localCallback() { const spawn = () => {}; spawn(\"not-a-process\"); }\n"},
+    {"unrelated.js", "const { spawn } = require(\"other_lib\");\n"
+                   "function unrelated() { spawn(\"not-a-process\"); }\n"},
 };
 #define SP_FILE_COUNT ((int)(sizeof(SP_FILES) / sizeof(SP_FILES[0])))
 
@@ -327,6 +334,11 @@ TEST(spawns_in_the_graph) {
     ASSERT_EQ(sp_spawns(&p, "clean", "rm"), 1);
     ASSERT_EQ(sp_spawns(&p, "deploy", "kubectl"), 1);
     ASSERT_EQ(sp_spawns(&p, "start", "node"), 1);
+    ASSERT_EQ(sp_spawns(&p, "syncStart", "node"), 1);
+    /* A parameter/local binding shadows the import; never invent SPAWNS. */
+    ASSERT_EQ(sp_spawns(&p, "shadow", "should-not-launch"), 0);
+    ASSERT_EQ(sp_spawns(&p, "localCallback", "not-a-process"), 0);
+    ASSERT_EQ(sp_spawns(&p, "unrelated", "not-a-process"), 0);
     /* The spawn replaces the CALLS edge a guess would have made. */
     ASSERT_EQ(sp_calls(&p, "build", "run"), 0);
     /* A project-defined system() is code, not a process. */
