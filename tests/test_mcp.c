@@ -11207,11 +11207,18 @@ TEST(tool_trace_path_unresolved_outbound_source) {
         }
         yyjson_doc_free(doc); free(inner); free(response);
     }
-    /* A budget between the full response and gap-only evidence should
-     * preserve the missing source rather than discard all previews. */
+    /* The budget transition adds truncation metadata. Use a sufficiently
+     * long resolved preview to create a real gap-only budget interval. */
+    fp = fopen(path, "w");
+    ASSERT_NOT_NULL(fp);
+    fputs("package main\nfunc Caller() { Target(); proc() } // ", fp);
+    for (int i = 0; i < 180; i++) fputc('x', fp);
+    fputs("\nfunc Target() { lazy.load() }\nfunc Other() { unrelated() }\n", fp);
+    fclose(fp);
+    ASSERT_EQ(record_main_go_hash(st, tmp, true, true), CBM_STORE_OK);
     ASSERT_EQ(cbm_store_coverage_replace_ex(st, project, &row, 1, &meta), CBM_STORE_OK);
     bool kept_gaps = false;
-    for (int tokens = 128; tokens <= 1024 && !kept_gaps; tokens += 8) {
+    for (int tokens = 128; tokens <= 1024 && !kept_gaps; tokens++) {
         char bounded[512];
         snprintf(bounded, sizeof(bounded),
                  "{\"project\":\"test-project\",\"function_name\":\"Caller\","
