@@ -627,8 +627,7 @@ static const tool_def_t TOOLS[] = {
      "\"required\":[\"query\",\"project\"]}"},
 
     {"trace_path",
-     "Trace callers/callees, data flow, cross-service paths. Defaults exclude tests/resolver "
-     "evidence. QN/hop rows, explicit totals/relations/continuations.",
+     "Trace calls, data flow and cross-service paths. Excludes tests/resolver evidence by default; QN/hops, totals and paging.",
      "{\"type\":\"object\",\"properties\":{\"function_name\":{\"type\":\"string\"},\"project\":{"
      "\"type\":\"string\"},\"direction\":{\"type\":\"string\",\"enum\":[\"inbound\",\"outbound\","
      "\"both\"],\"default\":\"both\"},\"depth\":{\"type\":\"integer\",\"default\":3,"
@@ -664,11 +663,9 @@ static const tool_def_t TOOLS[] = {
      "\"required\":[\"function_name\",\"project\"]}"},
 
     {"get_code_snippet",
-     "Read search_graph symbol. auto bounds source/outlines large containers; full up to 500 "
-     "lines. Page source/outline; coverage_note marks gaps.",
+     "Read symbol source or outline; page by line/member. coverage_note marks gaps.",
      "{\"type\":\"object\",\"properties\":{\"qualified_name\":{\"type\":\"string\",\"description\":"
-     "\"Exact full QN from search_graph; in groups join nonempty qn_prefix and row name. "
-     "Never pass the prefix alone.\"},\"project\":{"
+     "\"Full QN (not qn_prefix alone), or unique short name.\"},\"project\":{"
      "\"type\":\"string\"},\"include_neighbors\":{"
      "\"type\":\"boolean\",\"default\":false},"
      "\"source_mode\":{\"type\":\"string\",\"enum\":[\"auto\",\"full\",\"outline\"],"
@@ -686,8 +683,7 @@ static const tool_def_t TOOLS[] = {
      "\"required\":[\"qualified_name\",\"project\"]}"},
 
     {"get_file_outline",
-     "Declarations in one exact repo-relative file: optional exact label filter; source order, "
-     "exact total/offset/limit; excludes file/folder/container nodes.",
+     "Exact file declarations in source order; label filter, total and paging; excludes containers.",
      "{\"type\":\"object\",\"properties\":{\"project\":{\"type\":\"string\"},"
      "\"file_path\":{\"type\":\"string\",\"description\":\"Exact repository-relative "
      "file path\"},\"labels\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},"
@@ -720,9 +716,7 @@ static const tool_def_t TOOLS[] = {
      "\"additionalProperties\":false}"},
 
     {"get_architecture",
-     "Bounded static architecture; poll pending jobs. include_behavior_evidence=true adds "
-     "indexed call arguments, parameter declarations and return types; not full dataflow or "
-     "runtime traces.",
+     "Static architecture; poll pending jobs. include_behavior_evidence adds indexed call arguments, parameters and return types, not runtime/dataflow.",
      /* The aspects enum mirrors VALID_ASPECTS (see aspect_is_valid) — update both together. */
      "{\"type\":\"object\",\"properties\":{\"project\":{\"type\":\"string\"},\"path\":{\"type\":"
      "\"string\",\"description\":\"Directory prefix.\"},"
@@ -744,7 +738,7 @@ static const tool_def_t TOOLS[] = {
      "\"required\":[\"project\"]}"},
 
     {"search_code",
-     "Graph-ranked text search: compact symbols, full bounded source, or file paths.",
+     "Graph-ranked text search: compact symbols, source or paths.",
      "{\"type\":\"object\",\"properties\":{\"pattern\":{\"type\":\"string\"},\"project\":{\"type\":"
      "\"string\"},\"file_pattern\":{\"type\":\"string\",\"description\":\"Glob on file name; "
      "with '/', on repo-relative path (** = any dirs).\"},"
@@ -752,8 +746,7 @@ static const tool_def_t TOOLS[] = {
      "\"mode\":{\"type\":\"string\","
      "\"enum\":[\"compact\",\"full\",\"files\"],\"default\":\"compact\"},"
      "\"context\":{\"type\":\"integer\",\"default\":0,\"minimum\":0,\"maximum\":200},"
-     "\"regex\":{\"type\":\"boolean\",\"default\":false,\"description\":\"Literal by default; "
-     "set true for regex alternation, anchors or escaped metacharacters.\"},"
+     "\"regex\":{\"type\":\"boolean\",\"default\":false,\"description\":\"False: literal; true: regex.\"},"
      "\"debug\":{\"type\":\"boolean\",\"default\":false,"
      "\"description\":\"Add scope_ms/scan_ms/enrich_ms phase timings.\"},"
      "\"limit\":{\"type\":\"integer\","
@@ -806,9 +799,8 @@ static const tool_def_t TOOLS[] = {
      "\"project\"]}"},
 
     {"check_index_coverage",
-     "Best-effort exact-path/scope coverage and freshness; needs paths/scopes. "
-     "Use diagnostics=summary for broad file checks, exact symbols for site evidence, or full "
-     "for raw detail. Clean is not proof of completeness.",
+     "Best-effort path/scope freshness and gaps. summary: counts; symbols: sites; full: raw. "
+     "Clean does not prove completeness.",
      "{\"type\":\"object\",\"properties\":{"
      "\"project\":{\"type\":\"string\"},"
      "\"paths\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"maxItems\":128},"
