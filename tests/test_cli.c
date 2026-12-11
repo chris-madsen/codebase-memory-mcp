@@ -12748,7 +12748,7 @@ TEST(cli_generated_guidance_states_executable_call_forms) {
         "Reuse verified_start_lines", "source_mode=full,max_lines=4",
         "parallel snippets only for missing/ambiguous declarations", "Skip broad search and coverage for verified positives",
         "trace_path(include_source=true", "context=0 for broad searches",
-        "round 1, batch trace_path", "ONE bounded search_code", "A trace-only question needs only trace",
+        "round 1, batch trace_path", "one exact-name search_graph for named secondary hypotheses", "A trace-only question needs only trace",
         "Secondary hypotheses are NOT trace roots", "Round 2: in ONE batch",
         "remaining specific gaps", "Native read/grep/list only if CBM cannot supply needed evidence",
         "never substitute the root file", "do not expand beyond requested depth",
@@ -12810,7 +12810,7 @@ TEST(cli_codex_skill_migrates_every_released_legacy_payload) {
     cbm_cli_set_client_selection_for_testing("codex");
 
     size_t released_count = cbm_cli_released_skill_content_count();
-    bool migrated_all = released_count == 30U;
+    bool migrated_all = released_count == 31U;
     for (size_t i = 0U; migrated_all && i < released_count; i++) {
         const char *released = cbm_cli_released_skill_content_at(i);
         ASSERT_NOT_NULL(released);
@@ -16920,7 +16920,7 @@ TEST(cli_hook_augment_hermes_dialect_contract) {
     ASSERT_NOT_NULL(strstr(text, "Return requested QNs/kinds/files"));
     ASSERT_NOT_NULL(strstr(text, "Cite all requested hops/gaps"));
     ASSERT_NOT_NULL(strstr(text, "Calls: trace_path(include_source=true)"));
-    ASSERT_NOT_NULL(strstr(text, "batch context=0 search for named hypotheses/aliases"));
+    ASSERT_NOT_NULL(strstr(text, "exact search_graph for named secondary hypotheses"));
     ASSERT_NOT_NULL(strstr(text, "no secondary traces"));
     ASSERT_NOT_NULL(strstr(text, "Batch coverage + callsite gaps, not bodies"));
     ASSERT_NOT_NULL(strstr(text, "Native read/grep only if CBM lacks evidence"));
