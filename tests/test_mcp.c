@@ -7713,6 +7713,55 @@ TEST(tool_check_index_coverage_exact_symbol_scope) {
     PASS();
 }
 
+TEST(tool_check_index_coverage_malformed_identity_is_not_outside_scope) {
+    cbm_mcp_server_t *srv = cbm_mcp_server_new(NULL);
+    ASSERT_NOT_NULL(srv);
+    cbm_store_t *st = cbm_mcp_server_store(srv);
+    const char *project = "malformed-coverage";
+    ASSERT_EQ(cbm_store_upsert_project(st, project, "/tmp/malformed-coverage"), CBM_STORE_OK);
+    cbm_mcp_server_set_project(srv, project);
+    cbm_node_t target = {.project = project, .label = "Function", .name = "target",
+                         .qualified_name = "malformed-coverage.target", .file_path = "src/target.c"};
+    ASSERT_GT(cbm_store_upsert_node(st, &target), 0);
+    ASSERT_EQ(cbm_store_upsert_file_hash(st, project, "src/target.c", "fixture", 1, 1),
+              CBM_STORE_OK);
+    const char *details[] = {
+        "[{\"caller\":\"malformed-coverage.other\\u0000suffix\",\"line\":10}]",
+        "[{\"caller\":7,\"candidate\":\"malformed-coverage.other\",\"line\":11}]",
+        "[{\"caller\":\"\",\"candidate\":\"malformed-coverage.other\",\"line\":12}]",
+        "[{\"caller\":\"malformed-coverage.other\",\"truncated\":\"true\",\"line\":13}]",
+        "[]"
+    };
+    for (size_t i = 0; i < sizeof(details) / sizeof(details[0]); i++) {
+        cbm_coverage_row_t row = {.rel_path = "src/target.c", .kind = "unresolved_calls",
+                                  .detail = (char *)details[i]};
+        ASSERT_EQ(cbm_store_coverage_replace(st, project, &row, 1), CBM_STORE_OK);
+        char *response = cbm_mcp_handle_tool(srv, "check_index_coverage",
+            "{\"project\":\"malformed-coverage\",\"paths\":[\"src/target.c\"],"
+            "\"symbols\":[\"malformed-coverage.target\"],\"diagnostics\":\"summary\",\"format\":\"json\"}");
+        char *inner = extract_text_content(response);
+        ASSERT_NOT_NULL(inner);
+        ASSERT_NOT_NULL(strstr(inner, "\"sites_complete\":false"));
+        ASSERT_NOT_NULL(strstr(inner, "\"outside_symbol_scope\":0"));
+        ASSERT_NOT_NULL(strstr(inner, "\"recorded_sites\":0"));
+        free(inner); free(response);
+        response = cbm_mcp_handle_tool(srv, "check_index_coverage",
+            "{\"project\":\"malformed-coverage\",\"paths\":[\"src/target.c\"],"
+            "\"symbols\":[\"malformed-coverage.target\"],\"diagnostics\":\"none\",\"format\":\"json\"}");
+        inner = extract_text_content(response);
+        ASSERT_NOT_NULL(inner);
+        ASSERT_NOT_NULL(strstr(inner, "\"sites_complete\":false"));
+        if (i < 4) {
+            char line[32];
+            snprintf(line, sizeof(line), "\"line\":%zu", i + 10);
+            ASSERT_NOT_NULL(strstr(inner, line));
+        }
+        free(inner); free(response);
+    }
+    cbm_mcp_server_free(srv);
+    PASS();
+}
+
 TEST(tool_check_index_coverage_pages_exact_paths_and_restores_raw_diagnostics) {
     cbm_mcp_server_t *srv = cbm_mcp_server_new(NULL);
     ASSERT_NOT_NULL(srv);
@@ -29721,6 +29770,7 @@ SUITE(mcp) {
     RUN_TEST(tool_check_index_coverage_summary_aggregates_only_complete_unrelated_scope_rows);
     RUN_TEST(tool_check_index_coverage_reports_paths_scopes_and_ranges);
     RUN_TEST(tool_check_index_coverage_exact_symbol_scope);
+    RUN_TEST(tool_check_index_coverage_malformed_identity_is_not_outside_scope);
     RUN_TEST(tool_check_index_coverage_pages_exact_paths_and_restores_raw_diagnostics);
     RUN_TEST(tool_check_index_coverage_preserves_multiple_scope_labels);
     RUN_TEST(tool_check_index_coverage_accepts_truncated_ignored_catalog_for_fresh_path_issue1613);

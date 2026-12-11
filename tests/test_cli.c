@@ -12786,26 +12786,26 @@ TEST(cli_codex_skill_migrates_every_released_legacy_payload) {
     cbm_cli_set_client_selection_for_testing("codex");
 
     size_t released_count = cbm_cli_released_skill_content_count();
-    bool migrated_all = released_count == 17U;
+    bool migrated_all = released_count == 18U;
     for (size_t i = 0U; migrated_all && i < released_count; i++) {
         const char *released = cbm_cli_released_skill_content_at(i);
         ASSERT_NOT_NULL(released);
-        if (i + 10U >= released_count && i + 1U < released_count) {
+        if (i >= 7U && i < 16U) {
             ASSERT_NOT_NULL(strstr(released, "pass its exact qualified names in symbols"));
         } else {
             ASSERT_NULL(strstr(released, "pass its exact qualified names in symbols"));
         }
-        if (i + 9U >= released_count) {
+        if (i >= 8U) {
             ASSERT_NOT_NULL(strstr(released, "not edge pairs"));
         } else {
             ASSERT_NULL(strstr(released, "not edge pairs"));
         }
-        if (i + 8U >= released_count && i + 1U < released_count) {
+        if (i >= 9U && i < 16U) {
             ASSERT_NOT_NULL(strstr(released, "If Hermes lists a deferred tool by exact name"));
         } else {
             ASSERT_NULL(strstr(released, "If Hermes lists a deferred tool by exact name"));
         }
-        if (i + 7U >= released_count) {
+        if (i >= 10U) {
             ASSERT_NOT_NULL(strstr(released, "content_verified=true"));
         } else {
             ASSERT_NULL(strstr(released, "content_verified=true"));
@@ -16895,6 +16895,9 @@ TEST(cli_hook_augment_hermes_dialect_contract) {
     ASSERT(strstr(yyjson_get_str(context), "not secondary hypotheses") != NULL);
     ASSERT(strstr(yyjson_get_str(context), "site_callee may be an alias of the canonical target") != NULL);
     ASSERT(strstr(yyjson_get_str(context), "actual edges at each requested depth") != NULL);
+    ASSERT(strstr(yyjson_get_str(context), "No search_graph for that root unless ambiguous") != NULL);
+    ASSERT(strstr(yyjson_get_str(context), "nodes whose next hops are claimed") != NULL);
+    ASSERT(strstr(yyjson_get_str(context), "not a hop") != NULL);
     ASSERT_EQ(yyjson_obj_size(root), 1U);
     ASSERT_NULL(yyjson_obj_get(root, "additionalContext"));
     ASSERT_NULL(yyjson_obj_get(root, "hookSpecificOutput"));

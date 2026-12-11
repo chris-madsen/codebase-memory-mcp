@@ -1786,10 +1786,10 @@ static char *ha_lifecycle_json_from_root(cbm_mcp_server_t *srv, yyjson_val *root
     const char *guidance =
         "Router: scout=quick, verify=source checks, auditor=complete scope. "
         "Use trace_path for calls (requested roots, include_source=true), not secondary hypotheses. "
-        "First round batch trace, root snippet and source matches using search_code(mode=lines, regex=true). "
-        "Use search_graph for symbols not yet identified. site_callee may be an alias of the canonical target; verify imports. "
-        "Reuse verified source; check the actual edges at each requested depth. "
-        "Coverage: check_index_coverage once; exact QNs in symbols, paths and relevant scopes. "
+        "First round batch trace and root snippet by the same short name, plus search_code(mode=lines, regex=true). "
+        "No search_graph for that root unless ambiguous. site_callee may be an alias of the canonical target, not a hop; verify imports. "
+        "Reuse verified source; batch missing source ranges; check the actual edges at each requested depth. "
+        "Coverage: check_index_coverage once; exact QNs in symbols for root and nodes whose next hops are claimed, all evidence paths and relevant scopes. "
         "Omit symbols for full-file diagnostics. Clean is not proof of completeness; verify missed ranges, qualify gaps, follow pages.";
     if (project && !drop_ancestor) {
         char safe_project[HA_METADATA_CAP];

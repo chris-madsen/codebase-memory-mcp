@@ -7467,6 +7467,23 @@ static bool coverage_add_ranges(yyjson_mut_doc *doc, yyjson_mut_val *row, const 
     return emitted > 0;
 }
 
+/* Both the detail filter and scope aggregation must agree about whether a
+ * stored site has a trustworthy exact identity. Malformed strings (including
+ * embedded NULs), non-boolean truncation markers, and missing identities are
+ * unknown evidence, not proof that a site is outside the selected symbols. */
+static bool coverage_site_has_exact_identity(yyjson_val *site) {
+    if (!yyjson_is_obj(site)) return false;
+    yyjson_val *cv = yyjson_obj_get(site, "caller");
+    yyjson_val *tv = yyjson_obj_get(site, "candidate");
+    yyjson_val *tr = yyjson_obj_get(site, "truncated");
+    const char *caller = yyjson_get_str(cv);
+    const char *target = yyjson_get_str(tv);
+    return !(cv && (!caller || !caller[0] || yyjson_get_len(cv) != strlen(caller))) &&
+           !(tv && (!target || !target[0] || yyjson_get_len(tv) != strlen(target))) &&
+           !(tr && (!yyjson_is_bool(tr) || yyjson_get_bool(tr))) &&
+           (caller || target);
+}
+
 /* Exact caller/candidate selection or compact summary; neither changes
  * stored data or the file-level coverage verdict. Unknown/truncated rows stay marked. */
 static bool coverage_add_scoped_sites(yyjson_mut_doc *doc, yyjson_mut_val *item,
@@ -7489,14 +7506,12 @@ static bool coverage_add_scoped_sites(yyjson_mut_doc *doc, yyjson_mut_val *item,
     }
     yyjson_mut_val *matched = yyjson_mut_arr(doc);
     size_t i, max, total = 0, selected = 0;
-    bool complete = true;
+    bool complete = yyjson_arr_size(sites) > 0;
     yyjson_val *site;
     yyjson_arr_foreach(sites, i, max, site) {
         const char *caller = yyjson_get_str(yyjson_obj_get(site, "caller"));
         const char *candidate = yyjson_get_str(yyjson_obj_get(site, "candidate"));
-        bool uncertain = !yyjson_is_obj(site) ||
-                         yyjson_get_bool(yyjson_obj_get(site, "truncated")) ||
-                         (!caller && !candidate);
+        bool uncertain = !coverage_site_has_exact_identity(site);
         if (uncertain) {
             complete = false;
         } else {
@@ -7557,19 +7572,9 @@ static bool coverage_scope_outside_symbols(const cbm_coverage_row_t *row,
     yyjson_val *site;
     if (outside) {
         yyjson_arr_foreach(sites, i, n, site) {
-            if (!yyjson_is_obj(site)) {
-                outside = false;
-                break;
-            }
-            yyjson_val *cv = yyjson_obj_get(site, "caller");
-            yyjson_val *tv = yyjson_obj_get(site, "candidate");
-            yyjson_val *tr = yyjson_obj_get(site, "truncated");
-            const char *caller = yyjson_get_str(cv);
-            const char *target = yyjson_get_str(tv);
-            if ((cv && (!caller || !caller[0] || yyjson_get_len(cv) != strlen(caller))) ||
-                (tv && (!target || !target[0] || yyjson_get_len(tv) != strlen(target))) ||
-                (tr && (!yyjson_is_bool(tr) || yyjson_get_bool(tr))) ||
-                (!caller && !target) ||
+            const char *caller = yyjson_get_str(yyjson_obj_get(site, "caller"));
+            const char *target = yyjson_get_str(yyjson_obj_get(site, "candidate"));
+            if (!coverage_site_has_exact_identity(site) ||
                 (caller && cbm_ht_has(symbols, caller)) ||
                 (target && cbm_ht_has(symbols, target))) {
                 outside = false;
