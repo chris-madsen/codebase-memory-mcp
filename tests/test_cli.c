@@ -12744,6 +12744,9 @@ TEST(cli_generated_guidance_states_executable_call_forms) {
         "\"mode\":\"lines\"", "\"regex\":true", "\"symbols\":[\"Q\"]",
         "\"calls\":[{\"name\":\"mcp__codebase_memory_mcp__list_projects\",\"arguments\":",
         "NEVER send a directly-listed tool", "context=0 for broad searches",
+        "Named definitions/API: batch exact names via search_graph",
+        "verify declaration kinds with targeted snippets", "For call chains, first round:",
+        "Stop positive lookup when verified",
         "Inbound: row CALLS via_qn; outbound: via_qn CALLS row",
         "One local invocation per bridge call", "For unknown arguments batch tool_describe",
         "only search for unknown names (one query per capability)",
@@ -12790,7 +12793,7 @@ TEST(cli_codex_skill_migrates_every_released_legacy_payload) {
     cbm_cli_set_client_selection_for_testing("codex");
 
     size_t released_count = cbm_cli_released_skill_content_count();
-    bool migrated_all = released_count == 21U;
+    bool migrated_all = released_count == 22U;
     for (size_t i = 0U; migrated_all && i < released_count; i++) {
         const char *released = cbm_cli_released_skill_content_at(i);
         ASSERT_NOT_NULL(released);
@@ -16896,6 +16899,8 @@ TEST(cli_hook_augment_hermes_dialect_contract) {
     ASSERT(strstr(yyjson_get_str(context), "relevant scopes") != NULL);
     ASSERT(strstr(yyjson_get_str(context), "not proof of completeness") != NULL);
     ASSERT(strstr(yyjson_get_str(context), "trace_path for calls") != NULL);
+    ASSERT(strstr(yyjson_get_str(context), "Named definitions/API: batch exact names via search_graph") != NULL);
+    ASSERT(strstr(yyjson_get_str(context), "For call chains, first round batch trace") != NULL);
     ASSERT(strstr(yyjson_get_str(context), "not secondary hypotheses") != NULL);
     ASSERT(strstr(yyjson_get_str(context), "site_callee may be an alias of the canonical target") != NULL);
     ASSERT(strstr(yyjson_get_str(context), "actual edges at each requested depth") != NULL);
