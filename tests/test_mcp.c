@@ -7622,6 +7622,21 @@ TEST(tool_check_index_coverage_exact_symbol_scope) {
     free(result);
     result = cbm_mcp_handle_tool(srv, "check_index_coverage",
         "{\"project\":\"symbol-coverage\",\"paths\":[\"service.ts\"],"
+        "\"diagnostics\":\"summary\",\"format\":\"json\"}");
+    ASSERT_NOT_NULL(result);
+    inner = extract_text_content(result);
+    ASSERT_NOT_NULL(inner);
+    ASSERT_NOT_NULL(strstr(inner, "\"status\":\"unresolved_calls\""));
+    ASSERT_NOT_NULL(strstr(inner, "\"recorded_sites\":3"));
+    ASSERT_NOT_NULL(strstr(inner, "\"sites_complete\":false"));
+    ASSERT_NOT_NULL(strstr(inner, "\"site_details_omitted\":true"));
+    ASSERT_NOT_NULL(strstr(inner, "diagnostics=full"));
+    ASSERT_NULL(strstr(inner, "\"detail\":"));
+    ASSERT_NULL(strstr(inner, "\"leaf\":"));
+    free(inner);
+    free(result);
+    result = cbm_mcp_handle_tool(srv, "check_index_coverage",
+        "{\"project\":\"symbol-coverage\",\"paths\":[\"service.ts\"],"
         "\"diagnostics\":\"full\",\"format\":\"json\"}");
     ASSERT_NOT_NULL(result);
     inner = extract_text_content(result);

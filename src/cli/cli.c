@@ -2030,7 +2030,7 @@ static const char skill_content[] =
     "plus explicit unresolved limitations.\n"
     "- **Every tier:** after candidate paths are known, call `check_index_coverage` once with "
     "every graph evidence path. For a symbol trace, pass its exact qualified names in symbols. "
-    "Use default diagnostics=none; full adds raw detail only when actionable evidence is missing. "
+    "Use diagnostics=summary for broad file checks; exact symbols with diagnostics=none; full adds raw detail only when actionable evidence is missing. "
     "For negative or exhaustive claims also include the relevant scopes. A clean "
     "result means no recorded gap, not proof of completeness. For partial, skipped, excluded, "
     "stale, pending, or unknown coverage, read/grep the reported ranges or scope before relying on "

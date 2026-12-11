@@ -1786,7 +1786,7 @@ static char *ha_lifecycle_json_from_root(cbm_mcp_server_t *srv, yyjson_val *root
     const char *guidance =
         "Router: scout=Tier 1 quick, verify=Tier 2 verification, auditor=Tier 3 full graph verification. "
         "Coverage: call check_index_coverage for all graph evidence paths; for symbol traces pass "
-        "exact full QNs in symbols. Use default diagnostics=none unless raw detail is needed. "
+        "exact full QNs in symbols. Use diagnostics=summary for broad checks; exact symbols with diagnostics=none unless raw detail is needed. "
         "Omit symbols for full-file diagnostics; add relevant scopes for negative or "
         "exhaustive claims. Read/grep missed ranges or scope and qualify incomplete results; clean "
         "is not proof of completeness. Use search_graph for symbols, trace_path for calls, "

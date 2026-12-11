@@ -807,8 +807,8 @@ static const tool_def_t TOOLS[] = {
 
     {"check_index_coverage",
      "Best-effort exact-path/scope coverage and freshness; needs paths/scopes. "
-     "Default diagnostics=none retains actionable coverage; full adds raw detail only when needed. "
-     "Clean is not proof of completeness.",
+     "Use diagnostics=summary for broad file checks, exact symbols for site evidence, or full "
+     "for raw detail. Clean is not proof of completeness.",
      "{\"type\":\"object\",\"properties\":{"
      "\"project\":{\"type\":\"string\"},"
      "\"paths\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"maxItems\":128},"
@@ -819,7 +819,7 @@ static const tool_def_t TOOLS[] = {
      "\"maxItems\":5000,\"description\":\"Exact caller/candidate QNs; omit for full-file diagnostics.\"},"
      "\"scope_limit\":{\"type\":\"integer\",\"default\":20,\"minimum\":1,\"maximum\":1000},"
      "\"scope_offset\":{\"type\":\"integer\",\"default\":0,\"minimum\":0},"
-     "\"diagnostics\":{\"type\":\"string\",\"enum\":[\"none\",\"full\"],\"default\":\"none\"},"
+     "\"diagnostics\":{\"type\":\"string\",\"enum\":[\"none\",\"summary\",\"full\"],\"default\":\"none\"},"
      "\"format\":{\"type\":\"string\",\"enum\":[\"tree\",\"json\"],\"default\":\"tree\"}},"
      "\"required\":[\"project\"]"
      "}"},
@@ -7472,13 +7472,13 @@ static bool coverage_add_ranges(yyjson_mut_doc *doc, yyjson_mut_val *row, const 
     return emitted > 0;
 }
 
-/* Match the same exact caller/candidate identities used by trace coverage.
- * The explicit selector changes the diagnostic query, never the stored data
- * or file-level coverage verdict. Unknown/truncated rows remain visible. */
+/* Exact caller/candidate selection or explicit unscoped summary; neither changes
+ * stored data or the file-level coverage verdict. Unknown/truncated rows stay marked. */
 static bool coverage_add_scoped_sites(yyjson_mut_doc *doc, yyjson_mut_val *item,
                                      const cbm_coverage_row_t *row,
-                                     const CBMHashTable *symbols) {
-    if (!symbols || !row->kind || strcmp(row->kind, "unresolved_calls") != 0)
+                                     const CBMHashTable *symbols, bool summary) {
+    bool summarize = summary && !symbols;
+    if ((!symbols && !summarize) || !row->kind || strcmp(row->kind, "unresolved_calls") != 0)
         return false;
     yyjson_doc *parsed = row->detail ? yyjson_read(row->detail, strlen(row->detail), 0) : NULL;
     yyjson_val *sites = parsed ? yyjson_doc_get_root(parsed) : NULL;
@@ -7486,6 +7486,10 @@ static bool coverage_add_scoped_sites(yyjson_mut_doc *doc, yyjson_mut_val *item,
         yyjson_mut_obj_add_bool(doc, item, "sites_complete", false);
         if (parsed)
             yyjson_doc_free(parsed);
+        if (summarize) {
+            yyjson_mut_obj_add_bool(doc, item, "site_details_omitted", true);
+            return true;
+        }
         return false; /* Preserve malformed/raw evidence instead of reporting a clean result. */
     }
     yyjson_mut_val *matched = yyjson_mut_arr(doc);
@@ -7502,11 +7506,13 @@ static bool coverage_add_scoped_sites(yyjson_mut_doc *doc, yyjson_mut_val *item,
             complete = false;
         } else {
             total++;
-            if (!(caller && cbm_ht_has(symbols, caller)) &&
+            if (symbols && !(caller && cbm_ht_has(symbols, caller)) &&
                 !(candidate && cbm_ht_has(symbols, candidate)))
                 continue;
             selected++;
         }
+        if (summarize)
+            continue;
         yyjson_mut_val *copy = yyjson_val_mut_copy(doc, site);
         if (!copy || !yyjson_mut_arr_append(matched, copy)) {
             yyjson_doc_free(parsed);
@@ -7514,10 +7520,14 @@ static bool coverage_add_scoped_sites(yyjson_mut_doc *doc, yyjson_mut_val *item,
             return false;
         }
     }
-    yyjson_mut_obj_add_val(doc, item, "sites", matched);
     yyjson_mut_obj_add_uint(doc, item, "recorded_sites", total);
-    yyjson_mut_obj_add_uint(doc, item, "matched_sites", selected);
-    yyjson_mut_obj_add_uint(doc, item, "outside_symbol_scope", total - selected);
+    if (summarize) {
+        yyjson_mut_obj_add_bool(doc, item, "site_details_omitted", true);
+    } else {
+        yyjson_mut_obj_add_val(doc, item, "sites", matched);
+        yyjson_mut_obj_add_uint(doc, item, "matched_sites", selected);
+        yyjson_mut_obj_add_uint(doc, item, "outside_symbol_scope", total - selected);
+    }
     yyjson_mut_obj_add_bool(doc, item, "sites_complete", complete);
     yyjson_doc_free(parsed);
     return true;
@@ -7525,7 +7535,8 @@ static bool coverage_add_scoped_sites(yyjson_mut_doc *doc, yyjson_mut_val *item,
 
 static void coverage_add_row_json(yyjson_mut_doc *doc, yyjson_mut_val *array,
                                   const cbm_coverage_row_t *row, const char *requested_path,
-                                  bool diagnostics_full, const CBMHashTable *symbols) {
+                                  bool diagnostics_full, const CBMHashTable *symbols,
+                                  bool summary) {
     yyjson_mut_val *item = yyjson_mut_obj(doc);
     yyjson_mut_obj_add_strcpy(doc, item, "path", row->rel_path ? row->rel_path : "");
     yyjson_mut_obj_add_strcpy(doc, item, "kind", row->kind ? row->kind : "");
@@ -7534,7 +7545,7 @@ static void coverage_add_row_json(yyjson_mut_doc *doc, yyjson_mut_val *array,
             doc, item, "match",
             row->rel_path && strcmp(row->rel_path, requested_path) == 0 ? "exact" : "ancestor");
     }
-    if (coverage_add_scoped_sites(doc, item, row, symbols)) {
+    if (coverage_add_scoped_sites(doc, item, row, symbols, summary)) {
         yyjson_mut_arr_add_val(array, item);
         return;
     }
@@ -7720,6 +7731,7 @@ static char *handle_check_index_coverage(cbm_mcp_server_t *srv, const char *args
     }
     char *diagnostics = cbm_mcp_get_string_arg(args, "diagnostics");
     bool diagnostics_full = diagnostics && strcmp(diagnostics, "full") == 0;
+    bool summary = diagnostics && strcmp(diagnostics, "summary") == 0;
 
     cbm_project_t proj = {0};
     bool have_project = cbm_store_get_project(store, project, &proj) == CBM_STORE_OK;
@@ -7735,6 +7747,10 @@ static char *handle_check_index_coverage(cbm_mcp_server_t *srv, const char *args
     yyjson_mut_doc_set_root(doc, root);
     yyjson_mut_obj_add_strcpy(doc, root, "project", project);
     yyjson_mut_obj_add_str(doc, root, "signal", "best_effort");
+    if (summary && !symbols)
+        yyjson_mut_obj_add_str(doc, root, "summary_note",
+                              "Unscoped unresolved site details omitted; repeat with diagnostics=full "
+                              "or exact symbols to inspect them.");
     if (symbols)
         yyjson_mut_obj_add_str(doc, root, "symbol_scope",
                               "exact caller/candidate within requested paths/scopes; omit symbols for all sites");
@@ -7818,7 +7834,7 @@ static char *handle_check_index_coverage(cbm_mcp_server_t *srv, const char *args
                 coverage_recommended_action(status, freshness, content_verified));
             yyjson_mut_val *coverage = yyjson_mut_arr(doc);
             for (int i = 0; i < row_count; i++) {
-                coverage_add_row_json(doc, coverage, &rows[i], rel, diagnostics_full, symbols);
+                coverage_add_row_json(doc, coverage, &rows[i], rel, diagnostics_full, symbols, summary);
             }
             yyjson_mut_obj_add_val(doc, item, "coverage", coverage);
             cbm_store_free_coverage(rows, row_count);
@@ -7894,7 +7910,7 @@ static char *handle_check_index_coverage(cbm_mcp_server_t *srv, const char *args
             yyjson_mut_obj_add_bool(doc, item, "truncated", returned < row_count);
             yyjson_mut_val *entries = yyjson_mut_arr(doc);
             for (int i = start; i < end; i++) {
-                coverage_add_row_json(doc, entries, &rows[i], NULL, diagnostics_full, symbols);
+                coverage_add_row_json(doc, entries, &rows[i], NULL, diagnostics_full, symbols, summary);
             }
             yyjson_mut_obj_add_val(doc, item, "entries", entries);
             const char *scope_status = !lookup_ok || !generation_matches ? "coverage_unavailable"

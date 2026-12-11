@@ -942,7 +942,7 @@ Tools requiring arguments accept JSON piped on stdin. Tools with only optional a
 | `list_projects` | List indexed projects with paging; use `detail: "stats"` for node/edge counts and database sizes. |
 | `delete_project` | Remove a project and all its graph data, including its ADR sidecar (`<db>.adr.db`). |
 | `index_status` | Check indexing status of a project. |
-| `check_index_coverage` | Check whether exact paths or a scope are indexed and fresh. Optional `symbols` selects all recorded unresolved sites matching exact caller/candidate QNs within those paths/scopes; file status and parse ranges remain visible. Omit symbols for full-file diagnostics. A clean result means no recorded gap, not proof of completeness. |
+| `check_index_coverage` | Check whether exact paths or a scope are indexed and fresh. Optional `symbols` selects all recorded unresolved sites matching exact caller/candidate QNs within those paths/scopes; file status and parse ranges remain visible. Use diagnostics: "summary" for broad file checks (counts and gap status; unscoped unresolved sites are explicitly omitted). Repeat with diagnostics: "full" or exact symbols to expand site evidence. Omit symbols for full-file diagnostics. A clean result means no recorded gap, not proof of completeness. |
 
 **Long indexes and client call deadlines.** A synchronous `index_repository` on a large
 repository can take longer than an MCP client allows one tool call (some IDE clients give up

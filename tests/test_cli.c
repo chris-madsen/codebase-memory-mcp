@@ -12750,7 +12750,7 @@ TEST(cli_generated_guidance_states_executable_call_forms) {
     ASSERT_NOT_NULL(strstr(docs[1], "unaliased qualified_name projections"));
     ASSERT_NOT_NULL(strstr(docs[1], "The prefix alone may identify a different container"));
     ASSERT_NOT_NULL(strstr(docs[1], "set regex=true for regex"));
-    ASSERT_NOT_NULL(strstr(docs[1], "Use default diagnostics=none"));
+    ASSERT_NOT_NULL(strstr(docs[1], "Use diagnostics=summary for broad file checks"));
     ASSERT_NOT_NULL(strstr(docs[1], "do not run graph searches that cannot answer the question"));
     PASS();
 }
