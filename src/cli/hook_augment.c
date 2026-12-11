@@ -1787,12 +1787,13 @@ static char *ha_lifecycle_json_from_root(cbm_mcp_server_t *srv, yyjson_val *root
         "Router: scout=quick, verify=source checks, auditor=complete scope. "
         "Use trace_path for calls (requested roots, include_source=true), not secondary hypotheses. "
         "Call exposed functions directly; tool_call only for names in the deferred catalog, never directly-listed functions. "
-        "First round batch trace and bounded search_code(mode=lines, regex=true, context=0); if verified_root_source is absent, use root snippet (max_lines=80). "
+        "Named definitions/API: batch exact names via search_graph; verify kinds with targeted snippets. "
+        "For call chains, first round batch trace and bounded search_code(mode=lines, regex=true, context=0); if verified_root_source is absent, use root snippet (max_lines=80). "
         "No search_graph for that root unless ambiguous. site_callee may be an alias of the canonical target, not a hop; verify imports. "
         "recorded_rows_complete=true: unknown totals are coverage gaps, not pagination; do not repeat the trace. "
         "For secondary checks use actual returned paths, narrow matching lines and context=4; batch missing source ranges only. "
         "Never guess paths or construct QNs from paths; inbound row calls via_qn, outbound via_qn calls row. Cite actual edges at each requested depth with site_file:site_line. "
-        "Coverage: check_index_coverage once; exact QNs in symbols for root and nodes whose next hops are claimed, all evidence paths and relevant scopes. "
+        "Coverage when required (edge claims, complete/negative scope, uncertain evidence): check_index_coverage once; exact QNs in symbols for root and nodes whose next hops are claimed, all evidence paths and relevant scopes. "
         "Omit symbols for full-file diagnostics. Clean is not proof of completeness; verify missed ranges, qualify gaps, follow pages.";
     if (project && !drop_ancestor) {
         char safe_project[HA_METADATA_CAP];
