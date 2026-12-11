@@ -4330,12 +4330,16 @@ TEST(tslsp_computed_member_exact_key) {
                                   "function direct(b: Bag) { b.entry.run(); }\n"
                                   "function literal(b: Bag) { b['entry'].run(); }\n"
                                   "function typed(b: Bag, k: 'entry') { b[k].run(); }\n"
-                                  "function unknownKey(b: Bag, key: string) { b[key].run(); }\n");
+                                  "function unknownKey(b: Bag, key: string) { b[key].run(); }\n"
+                                  "function unionKey(b: Bag, k: 'entry' | 'key') { b[k].run(); }\n"
+                                  "function literalMethod(k: 'entry') { k.toUpperCase(); }\n");
     ASSERT_NOT_NULL(r);
     ASSERT_GTE(require_resolved(r, ".direct", ".Worker.run"), 0);
     ASSERT_GTE(require_resolved(r, ".literal", ".Worker.run"), 0);
     ASSERT_GTE(require_resolved(r, ".typed", ".Worker.run"), 0);
     ASSERT_EQ(find_resolved(r, ".unknownKey", ".run"), -1);
+    ASSERT_EQ(find_resolved(r, ".unionKey", ".run"), -1);
+    ASSERT_GTE(require_resolved(r, ".literalMethod", "toUpperCase"), 0);
     ASSERT_EQ(find_resolved(r, ".literal", ".Other.run"), -1);
     ASSERT_EQ(find_resolved(r, ".typed", ".Other.run"), -1);
     cbm_free_result(r);

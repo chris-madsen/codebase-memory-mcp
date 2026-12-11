@@ -1706,6 +1706,9 @@ static const CBMType *lookup_member_type_at(TSLSPContext *ctx, const CBMType *re
     base = unwrap_passthrough_template(base);
     if (!base)
         return cbm_type_unknown();
+    if (base->kind == CBM_TYPE_TS_LITERAL && base->data.literal_ts.tag &&
+        strcmp(base->data.literal_ts.tag, "string") == 0)
+        base = cbm_type_builtin(ctx->arena, "string");
 
     // BUILTIN primitives delegate to their wrapper class (e.g. string → String).
     if (base->kind == CBM_TYPE_BUILTIN) {
@@ -1948,6 +1951,9 @@ static const CBMRegisteredFunc *lookup_method_at(TSLSPContext *ctx, const CBMTyp
     base = unwrap_passthrough_template(base);
     if (!base)
         return NULL;
+    if (base->kind == CBM_TYPE_TS_LITERAL && base->data.literal_ts.tag &&
+        strcmp(base->data.literal_ts.tag, "string") == 0)
+        base = cbm_type_builtin(ctx->arena, "string");
 
     // BUILTIN primitives → look up via the wrapper class (string → String, etc.).
     if (base->kind == CBM_TYPE_BUILTIN) {
@@ -2276,6 +2282,24 @@ static const CBMType *return_type_of(CBMArena *arena, const CBMType *sig) {
     return cbm_type_tuple(arena, sig->data.func.return_types, count);
 }
 
+/* Preserve only an exact, unescaped string literal. An arbitrary expression
+ * or a union must not be reduced to the spelling of one property. */
+static char *ts_plain_string_key(TSLSPContext *ctx, TSNode node) {
+    if (ts_node_is_null(node)) return NULL;
+    if (strcmp(ts_node_type(node), "literal_type") == 0 &&
+        ts_node_named_child_count(node) == 1)
+        node = ts_node_named_child(node, 0);
+    if (strcmp(ts_node_type(node), "string") != 0) return NULL;
+    char *key = node_text(ctx, node);
+    size_t len = key ? strlen(key) : 0;
+    if (len < 2 || len != ts_node_end_byte(node) - ts_node_start_byte(node) ||
+        (key[0] != '"' && key[0] != '\'') || key[len - 1] != key[0] ||
+        strchr(key, '\\') || strchr(key, '\n') || strchr(key, '\r'))
+        return NULL;
+    key[len - 1] = '\0';
+    return key + 1;
+}
+
 const CBMType *ts_eval_expr_type(TSLSPContext *ctx, TSNode node) {
     if (!ctx || ts_node_is_null(node))
         return cbm_type_unknown();
@@ -2377,19 +2401,12 @@ const CBMType *ts_eval_expr_type(TSLSPContext *ctx, TSNode node) {
         TSNode index = ts_node_child_by_field_name(node, "index", TS_LSP_FIELD_LEN("index"));
         if (!ts_node_is_null(obj) && !ts_node_is_null(index)) {
             const CBMType *recv = ts_eval_expr_type(ctx, obj);
-            if (strcmp(ts_node_type(index), "string") == 0) {
-                char *key = node_text(ctx, index);
-                size_t len = key ? strlen(key) : 0;
-                /* Do not interpret escape sequences without a JS decoder. */
-                if (len >= 2 && (key[0] == '"' || key[0] == '\'') &&
-                    key[len - 1] == key[0] && !strchr(key, '\\') &&
-                    !strchr(key, '\n') && !strchr(key, '\r')) {
-                    key[len - 1] = '\0';
-                    result = lookup_member_type(ctx, recv, key + 1);
-                }
+            char *key = ts_plain_string_key(ctx, index);
+            if (key) {
+                result = lookup_member_type(ctx, recv, key);
             } else {
-                const CBMType *key = ts_eval_expr_type(ctx, index);
-                result = eval_indexed_access(ctx, recv, key);
+                const CBMType *key_type = ts_eval_expr_type(ctx, index);
+                result = eval_indexed_access(ctx, recv, key_type);
             }
         }
     } else if (strcmp(kind, "new_expression") == 0) {
@@ -2666,6 +2683,9 @@ static const CBMType *resolve_type_with_imports(TSLSPContext *ctx, const CBMType
 const CBMType *ts_parse_type_node(TSLSPContext *ctx, TSNode node) {
     if (!ctx || ts_node_is_null(node))
         return cbm_type_unknown();
+    char *literal = ts_plain_string_key(ctx, node);
+    if (literal)
+        return cbm_type_ts_literal(ctx->arena, "string", literal);
     char *text = node_text(ctx, node);
     const CBMType *parsed = parse_ts_type_text(ctx->arena, text, ctx->module_qn);
     return resolve_type_with_imports(ctx, parsed);
