@@ -12754,6 +12754,10 @@ TEST(cli_generated_guidance_states_executable_call_forms) {
         "never substitute the root file", "do not expand beyond requested depth",
         "relevant code paths/extensions", "not entire functions",
         "Do not fetch secondary function bodies", "not every unresolved site", "site_file is literal",
+        "Report requested exact QNs, kinds, files", "reuse verified_match_offsets",
+        "context=0 for exact lines, context=4 for neighbors",
+        "Report all recorded edges at requested depth", "cite material unresolved sites at each requested depth",
+        "Check every requested field and hop",
         "Never re-fetch verified ranges via another tool unless freshness changed",
         "No search_graph for that root unless ambiguous",
         "exact QNs of root and nodes whose next hops are claimed",
@@ -12804,7 +12808,7 @@ TEST(cli_codex_skill_migrates_every_released_legacy_payload) {
     cbm_cli_set_client_selection_for_testing("codex");
 
     size_t released_count = cbm_cli_released_skill_content_count();
-    bool migrated_all = released_count == 28U;
+    bool migrated_all = released_count == 29U;
     for (size_t i = 0U; migrated_all && i < released_count; i++) {
         const char *released = cbm_cli_released_skill_content_at(i);
         ASSERT_NOT_NULL(released);
@@ -16909,12 +16913,14 @@ TEST(cli_hook_augment_hermes_dialect_contract) {
     ASSERT_NOT_NULL(strstr(text, "Use the codebase-memory skill"));
     ASSERT_NOT_NULL(strstr(text, "Call visible functions directly"));
     ASSERT_NOT_NULL(strstr(text, "only deferred catalog entries need the bridge"));
-    ASSERT_NOT_NULL(strstr(text, "Definitions: batch exact names via search_graph. Answer from verified_start_lines"));
-    ASSERT_NOT_NULL(strstr(text, "batch snippets only for missing/ambiguous declarations"));
+    ASSERT_NOT_NULL(strstr(text, "Definitions: batch exact names via search_graph; reuse verified_start_lines"));
+    ASSERT_NOT_NULL(strstr(text, "Batch snippets only for missing/ambiguous declarations"));
+    ASSERT_NOT_NULL(strstr(text, "Return requested QNs/kinds/files"));
+    ASSERT_NOT_NULL(strstr(text, "Cite all requested hops/gaps"));
     ASSERT_NOT_NULL(strstr(text, "Calls: trace_path(include_source=true)"));
-    ASSERT_NOT_NULL(strstr(text, "batch one context=0 search for named hypotheses/aliases"));
+    ASSERT_NOT_NULL(strstr(text, "batch context=0 search for named hypotheses/aliases"));
     ASSERT_NOT_NULL(strstr(text, "no secondary traces"));
-    ASSERT_NOT_NULL(strstr(text, "Batch coverage and narrow callsite gaps, not secondary bodies"));
+    ASSERT_NOT_NULL(strstr(text, "Batch coverage + callsite gaps, not bodies"));
     ASSERT_NOT_NULL(strstr(text, "Native read/grep only if CBM lacks evidence"));
     ASSERT_NOT_NULL(strstr(text, "Never guess paths/QNs"));
     ASSERT_NOT_NULL(strstr(text, "site_file:site_line"));
