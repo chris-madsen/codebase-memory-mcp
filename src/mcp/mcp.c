@@ -731,7 +731,7 @@ static const tool_def_t TOOLS[] = {
      "\"required\":[\"project\"]}"},
 
     {"search_code",
-     "Text search: lines for matches; compact for symbols. Small scoped context=0 searches may return verified_match_offsets (absolute row offsets; no reread needed for those lines).",
+     "Text search: lines for matches; compact for symbols. Small scoped searches may return verified_match_offsets or verified_no_match_files (hash-verified text evidence, not graph absence).",
      "{\"type\":\"object\",\"properties\":{\"pattern\":{\"type\":\"string\"},\"project\":{\"type\":"
      "\"string\"},\"file_pattern\":{\"type\":\"string\",\"description\":\"Filename glob; "
      "with /: relative path (** any dirs).\"},"
@@ -19265,13 +19265,88 @@ static bool search_line_context_fragments(const grep_match_t *raw, int start, in
         yyjson_mut_obj_add_val(doc, root, "source_context", windows);
 }
 
+/* A zero-match scan alone is not freshness evidence. Recheck a small
+ * explicit scope against hash-verified captured bytes and the same generation.
+ * This certifies text-pattern absence, not graph or semantic absence. */
+typedef struct {
+    char generation[96];
+    char paths[TRACE_SOURCE_FILES][CBM_SZ_4K];
+    int count;
+} search_no_match_proof_t;
+
+static void search_verify_no_matches(cbm_mcp_server_t *srv, cbm_store_t *store,
+                                     const char *project, const char *root,
+                                     const char *filelist, const char *pattern,
+                                     bool use_regex, int selected, uint64_t deadline,
+                                     const char *generation, search_no_match_proof_t *proof) {
+    if (!store || !generation[0] || strcmp(generation, "legacy") == 0 ||
+        selected < 1 || selected > TRACE_SOURCE_FILES) return;
+    char current[96] = "";
+    if (cbm_store_generation(store, current, sizeof(current)) != CBM_STORE_OK ||
+        strcmp(current, generation) != 0) return;
+    char *list = NULL;
+    size_t cap = 0, len = 0;
+    search_scan_patterns_t patterns;
+    if (!search_scan_patterns_parse(&patterns, pattern, use_regex)) return;
+    trace_source_file_t files[TRACE_SOURCE_FILES] = {0};
+    int file_count = 0;
+    bool ok = search_scan_read_file(filelist, &list, &cap, &len);
+#ifdef _WIN32
+    const char sep = '\n';
+#else
+    const char sep = '\0';
+#endif
+    size_t root_len = strlen(root);
+    for (size_t pos = 0; ok && pos < len;) {
+        const char *end = memchr(list + pos, sep, len - pos);
+        if (!end || (size_t)(end - (list + pos)) <= root_len + 1 ||
+            memcmp(list + pos, root, root_len) != 0 || list[pos + root_len] != '/' ||
+            proof->count >= selected) { ok = false; break; }
+        size_t rel_len = (size_t)(end - (list + pos + root_len + 1));
+        if (rel_len >= sizeof(proof->paths[0])) { ok = false; break; }
+        char *path = proof->paths[proof->count];
+        memcpy(path, list + pos + root_len + 1, rel_len);
+        path[rel_len] = '\0';
+        pos = (size_t)(end - list) + 1;
+        if (mcp_request_cancelled(srv) || cbm_now_ms() >= deadline) { ok = false; break; }
+        cbm_sb_t *bytes = trace_source_capture(store, project, root, files, &file_count, path);
+        if (!bytes || !bytes->buf || memchr(bytes->buf, '\0', bytes->len) ||
+            !verified_source_text(bytes->buf)) { ok = false; break; }
+        for (size_t at = 0; ok && at < bytes->len;) {
+            if (mcp_request_cancelled(srv) || cbm_now_ms() >= deadline) { ok = false; break; }
+            char *line = bytes->buf + at;
+            char *nl = memchr(line, '\n', bytes->len - at);
+            char *stop = nl ? nl : bytes->buf + bytes->len;
+            at = (size_t)(stop - bytes->buf) + 1;
+#ifdef _WIN32
+            if (stop > line && stop[-1] == '\r') stop--;
+#endif
+            char saved = *stop;
+            *stop = '\0';
+            bool match = search_scan_line_matches(&patterns, use_regex, line);
+            *stop = saved;
+            if (match) ok = false;
+        }
+        if (ok) proof->count++;
+    }
+    for (int i = 0; i < file_count; i++) cbm_sb_free(&files[i].bytes);
+    cbm_free(CBM_MEM_CLASS_EXTRACT, list);
+    search_scan_patterns_free(&patterns);
+    if (!ok || proof->count != selected ||
+        cbm_store_generation(store, current, sizeof(current)) != CBM_STORE_OK ||
+        strcmp(current, generation) != 0 || mcp_request_cancelled(srv) ||
+        cbm_now_ms() >= deadline) { proof->count = 0; return; }
+    snprintf(proof->generation, sizeof(proof->generation), "%s", generation);
+}
+
 /* The lines view preserves the raw preview continuation contract. Ordinary
  * complete lines need only file/line/content; clipped lines carry byte bounds
  * in a separate table so the common case stays compact. */
 static char *search_lines_payload(const grep_match_t *raw, int total, int start, int count,
                                   bool scoped, int selected_files, bool use_regex, bool regex_warning, bool budget_hit,
                                   bool json_format, const search_line_context_t *contexts,
-                                  int radius, const char *context_generation) {
+                                  int radius, const char *context_generation,
+                                  const search_no_match_proof_t *absence) {
     yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
     if (!doc) return NULL;
     yyjson_mut_val *root = yyjson_mut_obj(doc);
@@ -19286,6 +19361,13 @@ static char *search_lines_payload(const grep_match_t *raw, int total, int start,
         if (!selected_files)
             yyjson_mut_obj_add_str(doc, root, "scope_note",
                 "No indexed files selected; check file_pattern/path_filter.");
+    }
+    if (!total && absence && absence->count > 0) {
+        yyjson_mut_obj_add_str(doc, root, "verified_no_match_generation", absence->generation);
+        yyjson_mut_val *paths = yyjson_mut_arr(doc);
+        for (int i = 0; i < absence->count; i++)
+            yyjson_mut_arr_add_strcpy(doc, paths, absence->paths[i]);
+        yyjson_mut_obj_add_val(doc, root, "verified_no_match_files", paths);
     }
     yyjson_mut_obj_add_int(doc, root, "offset", start);
     yyjson_mut_obj_add_int(doc, root, "returned", count);
@@ -19705,6 +19787,14 @@ static char *handle_search_code(cbm_mcp_server_t *srv, const char *args) {
      * no indexed files found (project not fully indexed). */
     bool scoped = false;
     int scoped_written = 0;
+    char selection_generation[96] = "";
+    search_no_match_proof_t absence = {0};
+    if (mode == SEARCH_MODE_LINES && (has_path_filter || file_pattern)) {
+        cbm_store_t *selection_store = resolve_store(srv, project);
+        if (!selection_store ||
+            cbm_store_generation(selection_store, selection_generation, sizeof(selection_generation)) != CBM_STORE_OK)
+            selection_generation[0] = '\0';
+    }
 
     uint64_t scope_t0 = metrics.include_phase_timings ? cbm_now_ms() : 0;
     if (!scan_cancellation_latched && !scan_deadline_latched) {
@@ -19843,6 +19933,12 @@ static char *handle_search_code(cbm_mcp_server_t *srv, const char *args) {
             &raw_content_truncated, &gm_count);
         (void)fclose(fp);
         (void)cbm_unlink(output_path);
+        if (scan_ok && !raw_count && mode == SEARCH_MODE_LINES && scan_in_process &&
+            scoped && !srv->search_scan_command_override &&
+            selection_generation[0] && (has_path_filter || file_pattern))
+            search_verify_no_matches(srv, store, project, root_path, filelist, pattern,
+                                      use_regex, scoped_written, scan_deadline_ms,
+                                      selection_generation, &absence);
         /* Both scratch files and the private directory go here — unlike the old
          * code, the file list is removed even when the scan was not scoped. */
         search_scratch_close(&scratch);
@@ -19893,7 +19989,14 @@ static char *handle_search_code(cbm_mcp_server_t *srv, const char *args) {
         if (contexts) search_line_context_collect(store, project, root_path, raw, count, radius, contexts, context_generation);
         char *payload = search_lines_payload(raw, raw_count, start, count, scoped, selected_files, use_regex,
                                             pat_has_regex_syntax && !use_regex, false, json_format,
-                                            contexts, radius, context_generation);
+                                            contexts, radius, context_generation, &absence);
+        if (absence.count && payload && strlen(payload) > byte_budget) {
+            free(payload);
+            absence.count = 0;
+            payload = search_lines_payload(raw, raw_count, start, count, scoped, selected_files, use_regex,
+                                           pat_has_regex_syntax && !use_regex, false, json_format,
+                                           contexts, radius, context_generation, &absence);
+        }
         if (verify_matches && contexts && payload && strlen(payload) > byte_budget) {
             /* Verification is optional; do not reduce the matching-line page
              * just to fit additive provenance. */
@@ -19901,13 +20004,13 @@ static char *handle_search_code(cbm_mcp_server_t *srv, const char *args) {
             context_generation[0] = '\0';
             payload = search_lines_payload(raw, raw_count, start, count, scoped, selected_files, use_regex,
                                            pat_has_regex_syntax && !use_regex, false, json_format,
-                                           contexts, radius, context_generation);
+                                           contexts, radius, context_generation, &absence);
         }
         while (payload && strlen(payload) > byte_budget && count > 0) {
             free(payload);
             payload = search_lines_payload(raw, raw_count, start, --count, scoped, selected_files, use_regex,
                                            pat_has_regex_syntax && !use_regex, true, json_format,
-                                           contexts, radius, context_generation);
+                                           contexts, radius, context_generation, &absence);
         }
         if (contexts) {
             for (int i = 0; i < raw_stored_count; i++) free(contexts[i].text);
