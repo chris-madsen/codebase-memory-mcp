@@ -1802,6 +1802,8 @@ static char *ha_lifecycle_json_from_root(cbm_mcp_server_t *srv, yyjson_val *root
                    "Structure: get_architecture/get_file_outline; Cypher: query_graph/get_graph_schema; impact: detect_changes. "
                    "search_graph(project,name_pattern); semantic_query; literals: search_code. "
                    "trace_path(project,function_name,direction,depth,include_source=true,verify_names); no secondary traces. "
+                   "Reuse verified_root_source, verified_callsites and named_checks; never reread verified ranges. "
+                   "For missing relationships use bounded matching lines (verify_terms/search_code), not full secondary bodies. "
                    "Metadata: read_file(reads=[{path,fields}]) if supported; list/revision. "
                    "Coverage: edges/absence/gaps, not positives. Cite sites; page. "
                    "Visible direct; deferred tool_call(calls=[{name:mcp__codebase_memory_mcp__<tool>,arguments:{...}}]); known args skip describe.";
