@@ -100,6 +100,7 @@ enum {
 #include "callable_sig.h"        /* cbm_qn_callable_base_len: base-match tier */
 #include "foundation/mem_core.h" /* cbm_alloc: pattern buffers */
 #include "foundation/str_util.h"
+#include "semantic/semantic.h"
 
 #define XXH_INLINE_ALL
 #include "xxhash/xxhash.h"
@@ -12790,6 +12791,51 @@ static bool vs_normalize_and_quantize(const float *src, int8_t *dst) {
     return true;
 }
 
+/* Natural-language phrases are not single vocabulary tokens. Compose the
+ * vectors of their known, distinct terms using the same tokenizer as indexing.
+ * An entirely out-of-vocabulary phrase has no semantic evidence: do not rank
+ * arbitrary nodes by the random hash of the whole sentence. Exact vocabulary
+ * entries and the legacy single-token fallback retain their existing meaning. */
+static bool vs_fill_phrase_vector(cbm_store_t *s, const char *project, const char *phrase,
+                                  float *out) {
+    char *normalized = strdup(phrase);
+    if (!normalized) {
+        return false;
+    }
+    for (char *p = normalized; *p; p++) {
+        if (*p == '\t' || *p == '\n' || *p == '\r' || *p == '\v' || *p == '\f') {
+            *p = ' ';
+        }
+    }
+    char *tokens[VS_MAX_KW] = {0};
+    int count = cbm_sem_tokenize(normalized, tokens, VS_MAX_KW);
+    free(normalized);
+    bool found = false;
+    for (int i = 0; i < count; i++) {
+        if (!tokens[i]) {
+            continue;
+        }
+        bool duplicate = false;
+        for (int j = 0; j < i; j++) {
+            if (tokens[j] && strcmp(tokens[i], tokens[j]) == 0) {
+                duplicate = true;
+                break;
+            }
+        }
+        float term[VS_VEC_DIM];
+        if (!duplicate && vs_load_enriched_vector(s, project, tokens[i], term)) {
+            for (int dim = 0; dim < VS_VEC_DIM; dim++) {
+                out[dim] += term[dim];
+            }
+            found = true;
+        }
+    }
+    for (int i = 0; i < count; i++) {
+        cbm_free(CBM_MEM_CLASS_SEMANTIC, tokens[i]);
+    }
+    return found;
+}
+
 /* Build int8 query vectors for each keyword.  Returns the number of
  * successfully built vectors (may be less than keyword_count when some
  * keywords produce zero-magnitude vectors). */
@@ -12803,7 +12849,13 @@ static int vs_build_keyword_vectors(cbm_store_t *s, const char *project, const c
         float kw_f[VS_VEC_DIM];
         memset(kw_f, 0, sizeof(kw_f));
         if (!vs_load_enriched_vector(s, project, keywords[k], kw_f)) {
-            vs_fill_sparse_random(keywords[k], kw_f);
+            if (strpbrk(keywords[k], " \t\n\r\v\f")) {
+                if (!vs_fill_phrase_vector(s, project, keywords[k], kw_f)) {
+                    continue;
+                }
+            } else {
+                vs_fill_sparse_random(keywords[k], kw_f);
+            }
         }
         if (vs_normalize_and_quantize(kw_f, kw_vecs[actual_kw])) {
             actual_kw++;
