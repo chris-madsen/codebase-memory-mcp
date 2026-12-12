@@ -1799,7 +1799,7 @@ static char *ha_lifecycle_json_from_root(cbm_mcp_server_t *srv, yyjson_val *root
      * the bounded native path; graph tasks can load the full skill if needed. */
     if (dialect == HA_DIALECT_HERMES) {
         guidance = "Named body: get_code_snippet(short name or QN,source_mode=full,path_prefix/label); no graph lookup or skill load. "
-                   "Metadata: native first; batch manifests, dependency kinds, paths/revision; fields not files. "
+                   "Metadata: read_file(reads=[{path,fields}]) if supported; dependency kinds/exports; native list/revision. "
                    "Definitions: search_graph(project,name_pattern); reuse verified_start_lines. "
                    "Trace: trace_path(project,function_name,direction,depth,include_source=true,verify_names); no secondary traces. "
                    "Coverage: edges/absence/gaps, not positives. Cite sites; page. "

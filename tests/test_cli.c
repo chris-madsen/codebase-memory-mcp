@@ -16957,7 +16957,8 @@ TEST(cli_hook_augment_hermes_dialect_contract) {
     ASSERT_LT(strlen(text), 850U);
     ASSERT_NOT_NULL(strstr(text, "Named body: get_code_snippet(short name or QN,source_mode=full"));
     ASSERT_NOT_NULL(strstr(text, "no graph lookup or skill load"));
-    ASSERT_NOT_NULL(strstr(text, "Metadata: native first; batch manifests, dependency kinds"));
+    ASSERT_NOT_NULL(strstr(text, "Metadata: read_file(reads=[{path,fields}]) if supported"));
+    ASSERT_NOT_NULL(strstr(text, "dependency kinds/exports; native list/revision"));
     ASSERT_NOT_NULL(strstr(text, "search_graph(project,name_pattern)"));
     ASSERT_NOT_NULL(strstr(text, "trace_path(project,function_name,direction,depth,include_source=true,verify_names)"));
     ASSERT_NOT_NULL(strstr(text, "no secondary traces"));
