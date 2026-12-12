@@ -587,9 +587,11 @@ static const tool_def_t TOOLS[] = {
      "\"relationship\":{\"type\":\"string\"},\"min_degree\":{\"type\":\"integer\"},"
      "\"max_degree\":{\"type\":\"integer\"},\"exclude_entry_points\":{\"type\":\"boolean\"},"
      "\"include_connected\":{\"type\":\"boolean\"},\"semantic_query\":{"
-     "\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Keywords or concept phrases; start with semantic_limit=12; [] ignored; "
+     "\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"One concept phrase or distinct terms; default 12 ranked hits; [] ignored; "
      "else omit query.\"},"
-     "\"semantic_limit\":{\"type\":\"integer\",\"default\":50,\"minimum\":0,"
+     "\"semantic_file_pattern\":{\"type\":\"string\",\"description\":\"Scope ranked hits by path glob/substring; independent of structural filters.\"},"
+     "\"semantic_label\":{\"type\":\"string\",\"description\":\"Exact label for ranked hits.\"},"
+     "\"semantic_limit\":{\"type\":\"integer\",\"default\":12,\"minimum\":0,"
      "\"maximum\":500},"
      "\"semantic_offset\":{\"type\":\"integer\",\"default\":0,\"minimum\":0,"
      "\"maximum\":99998},"
@@ -4812,8 +4814,10 @@ static sq_run_status_t run_semantic_query_core(const char *args, cbm_store_t *st
         } else {
             cbm_vector_result_t *vresults = NULL;
             int vcount = 0;
-            int rc = cbm_store_vector_search(store, project, keywords, ki, materialize_limit,
-                                             &vresults, &vcount);
+            const char *file_pattern = yyjson_get_str(yyjson_obj_get(args_root, "semantic_file_pattern"));
+            const char *label = yyjson_get_str(yyjson_obj_get(args_root, "semantic_label"));
+            int rc = cbm_store_vector_search_scoped(store, project, keywords, ki, materialize_limit,
+                                                    file_pattern, label, &vresults, &vcount);
             if (rc == CBM_STORE_ERR) {
                 status = SQ_RUN_STORE_ERROR;
             } else if (rc == CBM_STORE_OK && vcount > 0) {
@@ -5637,7 +5641,7 @@ static char *handle_search_graph(cbm_mcp_server_t *srv, const char *args) {
     if (offset < 0) {
         offset = 0;
     }
-    int semantic_limit = cbm_mcp_get_int_arg(args, "semantic_limit", CBM_DEFAULT_SEARCH_LIMIT);
+    int semantic_limit = cbm_mcp_get_int_arg(args, "semantic_limit", 12);
     if (semantic_limit < 0) {
         semantic_limit = 0;
     } else if (semantic_limit > 500) {

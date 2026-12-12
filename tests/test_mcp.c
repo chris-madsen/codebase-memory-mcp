@@ -5733,6 +5733,26 @@ TEST(tool_search_graph_semantic_pagination_is_lossless_and_independent) {
     free(combined_inner);
     free(combined_response);
 
+    /* A lower-ranked candidate must still be found in its explicit scope,
+     * even if it is outside an unscoped first page. */
+    snprintf(args, sizeof(args),
+             "{\"project\":\"%s\",\"semantic_query\":[\"%s\"],"
+             "\"semantic_file_pattern\":\"SEMANTIC_RANK_6.C\","
+             "\"semantic_label\":\"Function\",\"semantic_limit\":1,\"format\":\"json\"}",
+             project, token);
+    char *scoped_response = NULL, *scoped_inner = NULL;
+    yyjson_doc *scoped_doc = mcp_test_semantic_page(srv, args, &scoped_response, &scoped_inner);
+    ASSERT_NOT_NULL(scoped_doc);
+    yyjson_val *scoped_root = yyjson_doc_get_root(scoped_doc);
+    yyjson_val *scoped_rows = yyjson_obj_get(yyjson_obj_get(scoped_root, "semantic"), "rows");
+    ASSERT_EQ(yyjson_arr_size(scoped_rows), 1U);
+    ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(yyjson_arr_get(scoped_rows, 0), 0)), expected[5]);
+    ASSERT_EQ(yyjson_get_int(yyjson_obj_get(scoped_root, "semantic_total")), 1);
+    ASSERT_FALSE(yyjson_get_bool(yyjson_obj_get(scoped_root, "semantic_has_more")));
+    yyjson_doc_free(scoped_doc);
+    free(scoped_inner);
+    free(scoped_response);
+
     snprintf(args, sizeof(args),
              "{\"project\":\"%s\",\"semantic_query\":[\"%s\"],"
              "\"semantic_offset\":2,\"semantic_limit\":2,\"limit\":1,\"offset\":99}",
