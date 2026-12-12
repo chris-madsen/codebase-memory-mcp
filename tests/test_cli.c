@@ -16956,7 +16956,7 @@ TEST(cli_hook_augment_hermes_dialect_contract) {
     yyjson_val *context = yyjson_obj_get(root, "context");
     ASSERT(context && yyjson_is_str(context));
     const char *text = yyjson_get_str(context);
-    ASSERT_LT(strlen(text), 850U);
+    ASSERT_LT(strlen(text), 1100U);
     ASSERT_NOT_NULL(strstr(text, "Named body: get_code_snippet(short name or QN,source_mode=full"));
     ASSERT_NOT_NULL(strstr(text, "no graph lookup or skill load"));
     ASSERT_NOT_NULL(strstr(text, "Metadata: read_file(reads=[{path,fields}]) if supported; list/revision"));
@@ -16964,6 +16964,10 @@ TEST(cli_hook_augment_hermes_dialect_contract) {
     ASSERT_NOT_NULL(strstr(text, "search_graph(project,name_pattern)"));
     ASSERT_NOT_NULL(strstr(text, "trace_path(project,function_name,direction,depth,include_source=true,verify_names)"));
     ASSERT_NOT_NULL(strstr(text, "no secondary traces"));
+    ASSERT_NOT_NULL(strstr(text, "Reuse verified_root_source, verified_callsites and named_checks"));
+    ASSERT_NOT_NULL(strstr(text, "never reread verified ranges"));
+    ASSERT_NOT_NULL(strstr(text, "verify_terms/search_code"));
+    ASSERT_NOT_NULL(strstr(text, "not full secondary bodies"));
     ASSERT_NOT_NULL(strstr(text, "Coverage: edges/absence/gaps, not positives"));
     ASSERT_NOT_NULL(strstr(text, "Cite sites; page"));
     ASSERT_NOT_NULL(strstr(text, "tool_call(calls=[{name:mcp__codebase_memory_mcp__<tool>,arguments:{...}}])"));
