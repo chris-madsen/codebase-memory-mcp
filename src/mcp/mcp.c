@@ -572,7 +572,7 @@ static const tool_def_t TOOLS[] = {
     {"search_graph",
      "Find symbols via BM25 query, regex name/qn filters, or semantic_query. "
      "Rows keep qn/file/lines and in/out over CALLS/USAGE/CALL_REFERENCE/INHERITS/IMPLEMENTS. "
-     "Anchored names may return verified_start_lines. For a known source body use get_code_snippet directly.",
+     "Anchored names may return verified_start_lines. Batch exact names and small semantic pages; verify relevant candidates with parallel source checks. Top-k is not completeness. For known bodies use get_code_snippet directly.",
      "{\"type\":\"object\",\"properties\":{\"project\":{\"type\":\"string\"},"
      "\"query\":{\"type\":\"string\",\"description\":\"BM25 full-text. Without label, Variable, "
      "File, Folder, Project are excluded.\"},"
@@ -587,7 +587,7 @@ static const tool_def_t TOOLS[] = {
      "\"relationship\":{\"type\":\"string\"},\"min_degree\":{\"type\":\"integer\"},"
      "\"max_degree\":{\"type\":\"integer\"},\"exclude_entry_points\":{\"type\":\"boolean\"},"
      "\"include_connected\":{\"type\":\"boolean\"},\"semantic_query\":{"
-     "\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Keywords; [] ignored; "
+     "\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Keywords or concept phrases; start with semantic_limit=12; [] ignored; "
      "else omit query.\"},"
      "\"semantic_limit\":{\"type\":\"integer\",\"default\":50,\"minimum\":0,"
      "\"maximum\":500},"
@@ -5774,8 +5774,8 @@ static char *handle_search_graph(cbm_mcp_server_t *srv, const char *args) {
         return cbm_mcp_text_result(
             "semantic_query must be an array of keyword strings, e.g. "
             "[\"send\",\"pubsub\",\"publish\"] — not a single string, and every element "
-            "must be a string. Split your query into individual keywords; each is scored "
-            "independently via per-keyword min-cosine.",
+            "must be a string. Use keywords or concept phrases; each element is scored "
+            "independently via min-cosine; phrases combine known vocabulary terms.",
             true);
     }
 

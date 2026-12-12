@@ -5554,6 +5554,60 @@ static yyjson_doc *mcp_test_semantic_page(cbm_mcp_server_t *srv, const char *arg
     return *out_inner ? yyjson_read(*out_inner, strlen(*out_inner), 0) : NULL;
 }
 
+/* A natural-language concept is not a single random token. The phrase
+ * composes known corpus vectors and ignores unknown filler words. */
+TEST(tool_search_graph_semantic_phrase_uses_known_terms) {
+    cbm_mcp_server_t *srv = cbm_mcp_server_new(NULL);
+    ASSERT_NOT_NULL(srv);
+    cbm_store_t *store = cbm_mcp_server_store(srv);
+    ASSERT_NOT_NULL(store);
+    const char *project = "phrase-vector";
+    cbm_mcp_server_set_project(srv, project);
+    ASSERT_EQ(cbm_store_upsert_project(store, project, "/tmp/phrase-vector"), CBM_STORE_OK);
+    ASSERT_EQ(cbm_store_exec(store,
+                             "CREATE TABLE node_vectors(node_id INTEGER PRIMARY KEY,"
+                             "project TEXT NOT NULL,vector BLOB NOT NULL);"
+                             "CREATE TABLE token_vectors(id INTEGER PRIMARY KEY,"
+                             "project TEXT NOT NULL,token TEXT NOT NULL,vector BLOB NOT NULL,"
+                             "idf INTEGER NOT NULL);"), CBM_STORE_OK);
+    ASSERT_EQ(mcp_test_insert_semantic_vector(store, "token_vectors", project, 0,
+                                               "publish", 127, 0), CBM_STORE_OK);
+    ASSERT_EQ(mcp_test_insert_semantic_vector(store, "token_vectors", project, 0,
+                                               "send", 0, 127), CBM_STORE_OK);
+    const char *names[] = {"phrase.publish", "phrase.send", "phrase.combined"};
+    const unsigned char vectors[][2] = {{127, 0}, {0, 127}, {90, 90}};
+    for (int i = 0; i < 3; i++) {
+        cbm_node_t node = {.project = project, .label = "Function", .name = names[i],
+                           .qualified_name = names[i], .file_path = "src/example.c",
+                           .start_line = i + 1, .end_line = i + 1};
+        int64_t id = cbm_store_upsert_node(store, &node);
+        ASSERT_GT(id, 0);
+        ASSERT_EQ(mcp_test_insert_semantic_vector(store, "node_vectors", project, id, NULL,
+                                                  vectors[i][0], vectors[i][1]), CBM_STORE_OK);
+    }
+    char *response = NULL, *inner = NULL;
+    yyjson_doc *doc = mcp_test_semantic_page(
+        srv, "{\"project\":\"phrase-vector\",\"semantic_query\":[\"Publish SEND absentword publish\"],"
+             "\"semantic_limit\":1,\"format\":\"json\"}", &response, &inner);
+    ASSERT_NOT_NULL(doc);
+    yyjson_val *rows = yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(doc), "semantic"), "rows");
+    ASSERT_EQ(yyjson_arr_size(rows), 1U);
+    ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(yyjson_arr_get(rows, 0), 0)), "phrase.combined");
+    yyjson_doc_free(doc);
+    free(inner);
+    free(response);
+    doc = mcp_test_semantic_page(
+        srv, "{\"project\":\"phrase-vector\",\"semantic_query\":[\"unknownphrase nonexistentword\"],"
+             "\"semantic_limit\":3,\"format\":\"json\"}", &response, &inner);
+    ASSERT_NOT_NULL(doc);
+    ASSERT_EQ(yyjson_get_int(yyjson_obj_get(yyjson_doc_get_root(doc), "semantic_returned")), 0);
+    yyjson_doc_free(doc);
+    free(inner);
+    free(response);
+    cbm_mcp_server_free(srv);
+    PASS();
+}
+
 /* Semantic rows are their own ranked result set. Structural limit/offset must
  * neither choose their page nor make a budget-trimmed tail unrecoverable. */
 TEST(tool_search_graph_semantic_pagination_is_lossless_and_independent) {
@@ -30583,6 +30637,7 @@ SUITE(mcp) {
     RUN_TEST(tool_search_graph_empty_semantic_query_is_ignored);
     RUN_TEST(tool_search_graph_rejects_bm25_and_semantic_query_together);
     RUN_TEST(tool_search_graph_semantic_ceiling_never_emits_unusable_continuation);
+    RUN_TEST(tool_search_graph_semantic_phrase_uses_known_terms);
     RUN_TEST(tool_search_graph_semantic_pagination_is_lossless_and_independent);
     RUN_TEST(tool_search_graph_semantic_query_rejects_non_string_elements);
     RUN_TEST(tool_search_graph_semantic_store_error_fails_closed);
