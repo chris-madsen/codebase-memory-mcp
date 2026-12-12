@@ -11537,6 +11537,89 @@ TEST(tool_trace_path_reads_only_relevant_unresolved_evidence) {
     PASS();
 }
 
+
+/* An unresolved edge from/to a frontier node belongs to depth+1, not the
+ * requested depth. Test the same-file case as well as both traversal legs. */
+TEST(tool_trace_path_coverage_stops_at_requested_depth) {
+    char tmp[256];
+    cbm_mcp_server_t *srv = setup_snippet_server(tmp, sizeof(tmp));
+    ASSERT_NOT_NULL(srv);
+    cbm_store_t *st = cbm_mcp_server_store(srv);
+    const char *project = "test-project";
+    char path[512];
+    snprintf(path, sizeof(path), "%s/project/main.go", tmp);
+    FILE *fp = fopen(path, "w");
+    ASSERT_NOT_NULL(fp);
+    fputs("package main\nfunc Root() { Leaf() }\nfunc Leaf() { Other() }\n"
+          "func Other() { Leaf() }\n", fp);
+    fclose(fp);
+    cbm_node_t root = {.project = project, .label = "Function", .name = "Root",
+        .qualified_name = "test-project.Root", .file_path = "main.go", .start_line = 2, .end_line = 2};
+    cbm_node_t leaf = {.project = project, .label = "Function", .name = "Leaf",
+        .qualified_name = "test-project.Leaf", .file_path = "main.go", .start_line = 3, .end_line = 3};
+    cbm_node_t other = {.project = project, .label = "Function", .name = "Other",
+        .qualified_name = "test-project.Other", .file_path = "main.go", .start_line = 4, .end_line = 4};
+    int64_t a = cbm_store_upsert_node(st, &root), b = cbm_store_upsert_node(st, &leaf);
+    ASSERT_GT(a, 0); ASSERT_GT(b, 0); ASSERT_GT(cbm_store_upsert_node(st, &other), 0);
+    cbm_edge_t edge = {.project = project, .source_id = a, .target_id = b, .type = "CALLS",
+        .properties_json = "{\"callee\":\"Leaf\",\"line\":2}"};
+    ASSERT_GT(cbm_store_insert_edge(st, &edge), 0);
+    ASSERT_EQ(record_main_go_hash(st, tmp, true, true), CBM_STORE_OK);
+    cbm_project_t proj = {0};
+    ASSERT_EQ(cbm_store_get_project(st, project, &proj), CBM_STORE_OK);
+    ASSERT_NOT_NULL(proj.indexed_at);
+    cbm_coverage_meta_t meta = {.generation = proj.indexed_at, .index_mode = "full",
+        .recording_status = "complete", .coverage_version = CBM_UNRESOLVED_CALL_COVERAGE_VERSION,
+        .unresolved_calls_complete = true, .hash_records_complete = true};
+    cbm_coverage_row_t row = {.rel_path = "main.go", .kind = "unresolved_calls",
+        .detail = "[{\"caller\":\"test-project.Leaf\",\"line\":3,\"leaf\":\"Other\","
+                  "\"reason\":\"local_callable_unresolved\"}]"};
+    ASSERT_EQ(cbm_store_coverage_replace_ex(st, project, &row, 1, &meta), CBM_STORE_OK);
+    for (int source = 0; source <= 1; source++) {
+        for (int depth = 1; depth <= 2; depth++) {
+            char args[256];
+            snprintf(args, sizeof(args), "{\"project\":\"test-project\",\"function_name\":\"Root\","
+                "\"direction\":\"outbound\",\"depth\":%d,\"include_source\":%s,\"format\":\"json\"}",
+                depth, source ? "true" : "false");
+            char *response = cbm_mcp_handle_tool(srv, "trace_path", args);
+            char *inner = extract_text_content(response);
+            ASSERT_NOT_NULL(inner);
+            yyjson_doc *doc = yyjson_read(inner, strlen(inner), 0);
+            ASSERT_NOT_NULL(doc);
+            yyjson_val *obj = yyjson_doc_get_root(doc);
+            ASSERT_EQ(yyjson_get_int(yyjson_obj_get(obj, "callees_total")), 1);
+            ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(obj, "callees_total_relation")),
+                          depth == 1 ? "eq" : "unknown");
+            yyjson_val *gaps = yyjson_obj_get(obj, "unresolved_outbound_callsites");
+            if (source && depth == 2) {
+                ASSERT_EQ(yyjson_arr_size(gaps), 1U);
+                ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(yyjson_arr_get(gaps, 0), "verified_source")),
+                              "func Leaf() { Other() }");
+            } else {
+                ASSERT_NULL(gaps);
+            }
+            yyjson_doc_free(doc); free(inner); free(response);
+        }
+    }
+    /* Incoming edge targeting Root is beyond depth=1 from Leaf. */
+    row.detail = "[{\"caller\":\"test-project.Other\",\"line\":4,\"leaf\":\"Root\","
+                 "\"candidate\":\"test-project.Root\",\"reason\":\"method_not_in_registry\"}]";
+    ASSERT_EQ(cbm_store_coverage_replace_ex(st, project, &row, 1, &meta), CBM_STORE_OK);
+    for (int depth = 1; depth <= 2; depth++) {
+        char args[256];
+        snprintf(args, sizeof(args), "{\"project\":\"test-project\",\"function_name\":\"Leaf\","
+            "\"direction\":\"inbound\",\"depth\":%d,\"format\":\"json\"}", depth);
+        char *response = cbm_mcp_handle_tool(srv, "trace_path", args);
+        ASSERT(response_contains_json_fragment(response, depth == 1
+            ? "\"callers_total_relation\":\"eq\"" : "\"callers_total_relation\":\"unknown\""));
+        free(response);
+    }
+    cbm_project_free_fields(&proj);
+    cbm_mcp_server_free(srv);
+    cleanup_snippet_dir(tmp);
+    PASS();
+}
+
 TEST(tool_trace_path_truncated_evidence_is_conservative) {
     cbm_mcp_server_t *srv = cbm_mcp_server_new(NULL);
     ASSERT_NOT_NULL(srv);
@@ -30422,6 +30505,7 @@ SUITE(mcp) {
     RUN_TEST(tool_trace_path_unresolved_outbound_source);
     RUN_TEST(tool_trace_path_evidence_is_opt_in_and_class_mapped);
     RUN_TEST(tool_trace_path_reads_only_relevant_unresolved_evidence);
+    RUN_TEST(tool_trace_path_coverage_stops_at_requested_depth);
     RUN_TEST(tool_trace_path_truncated_evidence_is_conservative);
     RUN_TEST(tool_trace_path_marks_unresolved_call_totals_unknown);
     RUN_TEST(tool_trace_path_outbound_requires_project_symbol);
