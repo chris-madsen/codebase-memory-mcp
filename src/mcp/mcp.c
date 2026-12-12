@@ -622,7 +622,7 @@ static const tool_def_t TOOLS[] = {
      "\"required\":[\"query\",\"project\"]}"},
 
     {"trace_path",
-     "Trace calls/data/services from short name/QN; ambiguity returns candidates.",
+     "Trace calls/data/services from short name/QN; ambiguity returns candidates; verify_names checks hypotheses without extra traversals.",
      "{\"type\":\"object\",\"properties\":{\"function_name\":{\"type\":\"string\"},\"project\":{"
      "\"type\":\"string\"},\"direction\":{\"type\":\"string\",\"enum\":[\"inbound\",\"outbound\","
      "\"both\"],\"default\":\"both\"},\"depth\":{\"type\":\"integer\",\"default\":3,"
@@ -652,6 +652,10 @@ static const tool_def_t TOOLS[] = {
      "grouped tables.\"},"
      "\"include_evidence\":{\"type\":\"boolean\",\"default\":false,"
      "\"description\":\"One shortest-path edge per row (via_qn, edge_type, site_line/file/callee), confidence.\"},"
+     "\"verify_names\":{\"type\":\"array\",\"maxItems\":6,\"items\":{\"type\":\"string\"},"
+     "\"description\":\"Exact secondary names/QNs, first-page direct CALLS membership (not semantic absence).\"},"
+     "\"verify_terms\":{\"type\":\"array\",\"maxItems\":8,\"items\":{\"type\":\"string\"},"
+     "\"description\":\"Literal source probes in those symbol ranges with include_source; defaults to root, aliases and names.\"},"
      "\"include_source\":{\"type\":\"boolean\",\"default\":false,"
      "\"description\":\"Hash-verified callsites and small root body; implies include_evidence.\"}}, "
      "\"required\":[\"function_name\",\"project\"]}"},
@@ -10283,6 +10287,228 @@ static char *trace_edge_site_callee(const cbm_edge_info_t *edge) {
     return result;
 }
 
+
+/* Named hypotheses are not additional traversal roots. Use the existing
+ * depth-1 membership and bounded, hash-verified source capture. Literal
+ * probes certify text only, never semantic absence or dynamic resolution. */
+enum { TRACE_NAMED_NAMES = 6, TRACE_NAMED_ROWS = 8, TRACE_NAMED_TERMS = 16,
+       TRACE_NAMED_TERM_BYTES = 192, TRACE_NAMED_MATCHES = 16 };
+typedef struct {
+    char text[TRACE_NAMED_TERMS][TRACE_NAMED_TERM_BYTES];
+    int count;
+} trace_named_terms_t;
+
+static bool trace_named_add_term(trace_named_terms_t *terms, const char *term) {
+    if (!term || !term[0] || strlen(term) >= TRACE_NAMED_TERM_BYTES ||
+        strchr(term, '\n') || strchr(term, '\r')) return false;
+    for (int i = 0; i < terms->count; i++)
+        if (strcmp(terms->text[i], term) == 0) return true;
+    if (terms->count == TRACE_NAMED_TERMS) return false;
+    strcpy(terms->text[terms->count++], term);
+    return true;
+}
+
+static bool trace_named_valid_array(yyjson_val *array, size_t max, size_t max_bytes) {
+    if (!yyjson_is_arr(array) || !yyjson_arr_size(array) || yyjson_arr_size(array) > max)
+        return false;
+    size_t i, n;
+    yyjson_val *value;
+    yyjson_arr_foreach(array, i, n, value) {
+        const char *str = yyjson_get_str(value);
+        if (!str || !str[0] || yyjson_get_len(value) != strlen(str) ||
+            strlen(str) >= max_bytes || strchr(str, '\n') || strchr(str, '\r')) return false;
+    }
+    return true;
+}
+
+static const char *trace_named_member(const trace_edge_context_t *ctx,
+                                      const cbm_node_t *node, bool requested, bool include_tests) {
+    if (!requested) return "not_requested";
+    if (!include_tests && is_test_file(node->file_path)) return "excluded_test";
+    if (trace_root_contains(ctx, node->id)) return "root";
+    for (int i = 0; i < ctx->full->visited_count; i++)
+        if (ctx->full->visited[i].node.id == node->id && ctx->full->visited[i].hop == 1)
+            return "recorded";
+    return ctx->full->truncated ? "unknown" : "not_recorded";
+}
+
+static void trace_named_source(yyjson_mut_doc *doc, yyjson_mut_val *item,
+                               const cbm_node_t *node, cbm_sb_t *bytes,
+                               const trace_named_terms_t *terms, int *remaining) {
+    bool complete = false;
+    if (bytes && bytes->buf && !memchr(bytes->buf, '\0', bytes->len) &&
+        verified_source_text(bytes->buf) && node->start_line > 0 &&
+        node->end_line >= node->start_line && terms->count) {
+        char start_text[TRACE_SOURCE_LINE + 1];
+        if (trace_source_line(bytes, node->start_line, start_text))
+            yyjson_mut_obj_add_strcpy(doc, item, "verified_start_line", start_text);
+        yyjson_mut_val *matches = yyjson_mut_arr(doc);
+        yyjson_mut_obj_add_val(doc, item, "matches", matches);
+        complete = true;
+        int line = 1;
+        char *pos = bytes->buf, *end = pos + bytes->len;
+        while (pos < end && line <= node->end_line) {
+            char *nl = memchr(pos, '\n', (size_t)(end - pos));
+            char *stop = nl ? nl : end;
+            if (line >= node->start_line) {
+                char saved = *stop;
+                *stop = '\0';
+                bool match = false;
+                for (int t = 0; t < terms->count && !match; t++)
+                    match = strstr(pos, terms->text[t]) != NULL;
+                *stop = saved;
+                if (match) {
+                    char text[TRACE_SOURCE_LINE + 1];
+                    if (*remaining > 0 && trace_source_line(bytes, line, text)) {
+                        yyjson_mut_val *row = yyjson_mut_obj(doc);
+                        yyjson_mut_obj_add_int(doc, row, "line", line);
+                        yyjson_mut_obj_add_strcpy(doc, row, "source", text);
+                        yyjson_mut_arr_append(matches, row);
+                        --*remaining;
+                    } else {
+                        complete = false;
+                    }
+                }
+            }
+            if (line == node->end_line) break;
+            pos = nl ? nl + 1 : end;
+            ++line;
+        }
+        if (line != node->end_line || pos == end) complete = false;
+    }
+    yyjson_mut_obj_add_bool(doc, item, "source_complete", complete);
+}
+
+static yyjson_mut_doc *trace_named_collect(cbm_store_t *store, const char *project,
+    const char *args, const char *generation, const trace_edge_context_t *out_ctx,
+    const trace_edge_context_t *in_ctx, bool do_outbound, bool do_inbound,
+    bool include_source, bool include_tests, bool pure_calls) {
+    yyjson_doc *input = args ? yyjson_read(args, strlen(args), 0) : NULL;
+    yyjson_val *params = input ? yyjson_doc_get_root(input) : NULL;
+    yyjson_val *names = params ? yyjson_obj_get(params, "verify_names") : NULL;
+    if (!names) { yyjson_doc_free(input); return NULL; }
+    yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
+    if (!doc) { yyjson_doc_free(input); return NULL; }
+    yyjson_mut_val *root = yyjson_mut_obj(doc);
+    yyjson_mut_doc_set_root(doc, root);
+    yyjson_mut_val *section = yyjson_mut_obj(doc);
+    yyjson_mut_obj_add_val(doc, root, "named_checks", section);
+    yyjson_val *explicit_terms = yyjson_obj_get(params, "verify_terms");
+    if (!trace_named_valid_array(names, TRACE_NAMED_NAMES, TRACE_NAMED_TERM_BYTES) ||
+        (explicit_terms && !trace_named_valid_array(explicit_terms, 8, TRACE_NAMED_TERM_BYTES))) {
+        yyjson_mut_obj_add_str(doc, section, "status", "invalid_names_or_terms");
+        yyjson_doc_free(input);
+        return doc;
+    }
+    if (!pure_calls) {
+        yyjson_mut_obj_add_str(doc, section, "status", "requires_CALLS_scope");
+        yyjson_doc_free(input);
+        return doc;
+    }
+    trace_named_terms_t terms = {0};
+    size_t i, n;
+    yyjson_val *val;
+    if (explicit_terms) {
+        yyjson_arr_foreach(explicit_terms, i, n, val)
+            (void)trace_named_add_term(&terms, yyjson_get_str(val));
+    } else {
+        for (int r = 0; r < out_ctx->root_count; r++)
+            (void)trace_named_add_term(&terms, out_ctx->roots[r].name);
+        yyjson_arr_foreach(names, i, n, val)
+            (void)trace_named_add_term(&terms, yyjson_get_str(val));
+        if (do_inbound) {
+            for (int j = 0; j < in_ctx->full->visited_count; j++) {
+                const cbm_node_hop_t *hop = &in_ctx->full->visited[j];
+                if (hop->hop != 1) continue;
+                char *alias = trace_edge_site_callee(trace_predecessor_edge(in_ctx, hop));
+                (void)trace_named_add_term(&terms, alias);
+                free(alias);
+            }
+        }
+    }
+    yyjson_mut_obj_add_str(doc, section, "rule",
+        "Recorded depth-1 CALLS membership, not semantic absence. Source matches are literal within listed symbol ranges; complete means all matching lines returned.");
+    yyjson_mut_val *term_list = yyjson_mut_arr(doc);
+    for (int t = 0; t < terms.count; t++) yyjson_mut_arr_add_strcpy(doc, term_list, terms.text[t]);
+    yyjson_mut_obj_add_val(doc, section, "terms", term_list);
+    yyjson_mut_val *items = yyjson_mut_arr(doc);
+    yyjson_mut_obj_add_val(doc, section, "items", items);
+    cbm_project_t proj = {0};
+    bool can_capture = include_source && generation[0] && strcmp(generation, "legacy") != 0 &&
+        cbm_store_get_project(store, project, &proj) == CBM_STORE_OK && proj.root_path;
+    trace_source_file_t files[TRACE_SOURCE_FILES] = {0};
+    char file_paths[TRACE_SOURCE_FILES][CBM_SZ_4K];
+    int file_count = 0, emitted = 0, remaining = TRACE_NAMED_MATCHES;
+    bool partial = false;
+    yyjson_arr_foreach(names, i, n, val) {
+        const char *name = yyjson_get_str(val);
+        if (emitted == TRACE_NAMED_ROWS) { partial = true; break; }
+        cbm_node_t *nodes = NULL, single = {0};
+        int count = 0;
+        int rc = cbm_store_find_nodes_by_name(store, project, name, &nodes, &count);
+        bool qn = false;
+        if (rc == CBM_STORE_OK && count == 0) {
+            int qrc = cbm_store_find_node_by_qn(store, project, name, &single);
+            qn = qrc == CBM_STORE_OK;
+            if (qrc != CBM_STORE_OK && qrc != CBM_STORE_NOT_FOUND) rc = qrc;
+        }
+        int total = qn ? 1 : count;
+        if (rc != CBM_STORE_OK || total == 0) {
+            yyjson_mut_val *item = yyjson_mut_obj(doc);
+            yyjson_mut_obj_add_strcpy(doc, item, "query", name);
+            yyjson_mut_obj_add_str(doc, item, "status",
+                rc == CBM_STORE_OK ? "not_indexed" : "lookup_failed");
+            yyjson_mut_arr_append(items, item);
+            ++emitted;
+            if (rc != CBM_STORE_OK) partial = true;
+        }
+        for (int j = 0; rc == CBM_STORE_OK && j < total; j++) {
+            if (emitted == TRACE_NAMED_ROWS) { partial = true; break; }
+            const cbm_node_t *node = qn ? &single : &nodes[j];
+            yyjson_mut_val *item = yyjson_mut_obj(doc);
+            yyjson_mut_obj_add_strcpy(doc, item, "query", name);
+            yyjson_mut_obj_add_str(doc, item, "status", total > 1 ? "ambiguous" : "indexed");
+            yyjson_mut_obj_add_strcpy(doc, item, "qn", node->qualified_name ? node->qualified_name : "");
+            yyjson_mut_obj_add_strcpy(doc, item, "file", node->file_path ? node->file_path : "");
+            yyjson_mut_obj_add_int(doc, item, "start", node->start_line);
+            yyjson_mut_obj_add_int(doc, item, "end", node->end_line);
+            yyjson_mut_obj_add_str(doc, item, "caller", trace_named_member(in_ctx, node, do_inbound, include_tests));
+            yyjson_mut_obj_add_str(doc, item, "callee", trace_named_member(out_ctx, node, do_outbound, include_tests));
+            if (include_source) {
+                cbm_sb_t *bytes = NULL;
+                if (can_capture && node->file_path && strlen(node->file_path) < CBM_SZ_4K &&
+                    node->project && strcmp(node->project, project) == 0) {
+                    const char *path = node->file_path;
+                    if (file_count < TRACE_SOURCE_FILES) {
+                        strcpy(file_paths[file_count], path);
+                        path = file_paths[file_count];
+                    }
+                    bytes = trace_source_capture(store, project, proj.root_path, files, &file_count, path);
+                }
+                trace_named_source(doc, item, node, bytes, &terms, &remaining);
+            }
+            yyjson_mut_arr_append(items, item);
+            ++emitted;
+        }
+        cbm_store_free_nodes(nodes, count);
+        if (qn) free_node_contents(&single);
+    }
+    for (int f = 0; f < file_count; f++) cbm_sb_free(&files[f].bytes);
+    cbm_project_free_fields(&proj);
+    char current[96] = "";
+    if (!generation[0] || strcmp(generation, "legacy") == 0 ||
+        cbm_store_generation(store, current, sizeof(current)) != CBM_STORE_OK ||
+        strcmp(current, generation) != 0) {
+        yyjson_mut_obj_remove_key(section, "items");
+        yyjson_mut_obj_add_str(doc, section, "status", "generation_unverified");
+    } else {
+        yyjson_mut_obj_add_str(doc, section, "status", partial ? "partial" : "complete");
+        yyjson_mut_obj_add_strcpy(doc, section, "generation", generation);
+    }
+    yyjson_doc_free(input);
+    return doc;
+}
+
 static void trace_edge_identity_tree(cbm_sb_t *sb, const trace_edge_context_t *ctx,
                                      const cbm_edge_info_t *edge) {
     const char *via = trace_predecessor_qn(ctx, edge);
@@ -12306,6 +12532,18 @@ static char *handle_trace_call_path(cbm_mcp_server_t *srv, const char *args) {
                               &in_ctx, in_start, requested_in_len, &sources, gap_evidence);
         sources.partial |= tr_out.edges_truncated || tr_in.edges_truncated;
     }
+    const trace_edge_context_t named_out_ctx = {.full = &tr_out, .roots = nodes, .root_count = node_count};
+    const trace_edge_context_t named_in_ctx = {.full = &tr_in, .roots = nodes, .root_count = node_count, .inbound = true};
+    yyjson_mut_doc *named_doc = !have_cursor ? trace_named_collect(store, project, args, generation,
+        &named_out_ctx, &named_in_ctx, do_outbound, do_inbound, include_source, include_tests,
+        edge_type_count == 1 && trace_includes_calls) : NULL;
+    char *named_tree = NULL;
+    if (named_doc && !trace_legacy_json) {
+        char *named_json = yy_doc_to_str(named_doc);
+        if (named_json) named_tree = cbm_json_to_tree(named_json);
+        free(named_json);
+    }
+    bool emit_named = named_doc && (trace_legacy_json || named_tree);
 
 render_trace_output:;
     int rows_left = row_target;
@@ -12454,6 +12692,8 @@ render_trace_output:;
             cbm_tree_scalar_str(&sb, "verified_root_source", sources.root_source);
         if (include_source) trace_sources_tree(&sb, &sources, emit_sources);
         if (gap_evidence) trace_gaps_tree(&sb, gap_evidence, emit_gaps);
+        if (emit_named) cbm_sb_append(&sb, named_tree);
+        else if (named_doc) cbm_tree_scalar_bool(&sb, "named_checks_omitted", true);
         if (trace_truncated) {
             cbm_tree_scalar_bool(&sb, "truncated", true);
             cbm_tree_scalar_bool(&sb, "has_more", more_rows);
@@ -12569,6 +12809,10 @@ render_trace_output:;
             yyjson_mut_obj_add_strcpy(doc, root, "verified_root_source", sources.root_source);
         if (include_source) trace_sources_json(doc, root, &sources, emit_sources);
         if (gap_evidence) trace_gaps_json(doc, root, gap_evidence, emit_gaps);
+        if (emit_named) {
+            yyjson_mut_val *section = yyjson_mut_obj_get(yyjson_mut_doc_get_root(named_doc), "named_checks");
+            yyjson_mut_obj_add_val(doc, root, "named_checks", yyjson_mut_val_mut_copy(doc, section));
+        } else if (named_doc) yyjson_mut_obj_add_bool(doc, root, "named_checks_omitted", true);
         if (trace_truncated) {
             yyjson_mut_obj_add_bool(doc, root, "truncated", true);
             yyjson_mut_obj_add_bool(doc, root, "has_more", more_rows);
@@ -12609,6 +12853,11 @@ render_trace_output:;
      * the largest whole-row prefix. Cursor watermarks are recomputed on every
      * render, so `next` always follows the last row actually emitted. */
     if (json && strlen(json) > output_budget_bytes) {
+        /* Hypothesis previews must not displace primary trace evidence. */
+        if (emit_named) {
+            emit_named = false;
+            goto render_trace_output;
+        }
         /* Root source is purely optional: dropping it does not truncate graph rows. */
         if (emit_root_source && sources.root_source[0]) {
             emit_root_source = false;
@@ -12658,6 +12907,7 @@ render_trace_output:;
                 cbm_tree_scalar_bool(&floor, "output_budget_floor_exceeded", true);
                 if (include_source) cbm_tree_scalar_bool(&floor, "callsite_source_partial", true);
                 if (gap_evidence) trace_gaps_tree(&floor, gap_evidence, false);
+                if (named_doc) cbm_tree_scalar_bool(&floor, "named_checks_omitted", true);
                 cbm_tree_scalar_int(&floor, "max_output_bytes", (long long)output_budget_bytes);
                 if (optional_fields_omitted) {
                     cbm_tree_scalar_bool(&floor, "optional_fields_omitted", true);
@@ -12694,6 +12944,7 @@ render_trace_output:;
                 yyjson_mut_obj_add_bool(floor_doc, floor, "output_budget_floor_exceeded", true);
                 if (include_source) yyjson_mut_obj_add_bool(floor_doc, floor, "callsite_source_partial", true);
                 if (gap_evidence) trace_gaps_json(floor_doc, floor, gap_evidence, false);
+                if (named_doc) yyjson_mut_obj_add_bool(floor_doc, floor, "named_checks_omitted", true);
                 yyjson_mut_obj_add_uint(floor_doc, floor, "max_output_bytes", output_budget_bytes);
                 if (optional_fields_omitted) {
                     yyjson_mut_obj_add_bool(floor_doc, floor, "optional_fields_omitted", true);
@@ -12740,6 +12991,8 @@ render_trace_output:;
 
 trace_output_ready:
 
+    free(named_tree);
+    yyjson_mut_doc_free(named_doc);
     /* Now safe to free traversal data */
     if (do_outbound) {
         cbm_store_traverse_free(&tr_out);

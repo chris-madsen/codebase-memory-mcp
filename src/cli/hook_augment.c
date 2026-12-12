@@ -1788,7 +1788,7 @@ static char *ha_lifecycle_json_from_root(cbm_mcp_server_t *srv, yyjson_val *root
         "Use trace_path for calls (requested roots, include_source=true), not secondary hypotheses. "
         "Call exposed functions directly; tool_call only for names in the deferred catalog, never directly-listed functions. "
         "Named definitions/API: batch exact names via search_graph; use verified_start_lines for kinds; batch snippets only for missing/ambiguous declarations. "
-        "Call chains: batch trace with exact-name search_graph for named secondary hypotheses; secondary hypotheses are not trace roots. If verified_root_source is absent, use root snippet (max_lines=80). "
+        "Call chains: trace requested root with verify_names for named secondary hypotheses; secondary hypotheses are not trace roots. If verified_root_source is absent, use root snippet (max_lines=80). "
         "No search_graph for that root unless ambiguous. site_callee may be an alias of the canonical target, not a hop; verify imports. "
         "recorded_rows_complete=true: unknown totals are coverage gaps, not pagination; do not repeat the trace. "
         "For secondary checks use actual returned paths, narrow matching lines (context=0 exact, context=4 neighbors); batch missing source ranges only; native read/grep only when CBM cannot supply them. "
@@ -1801,7 +1801,7 @@ static char *ha_lifecycle_json_from_root(cbm_mcp_server_t *srv, yyjson_val *root
     if (dialect == HA_DIALECT_HERMES) {
         guidance = "Use the codebase-memory skill. Call visible functions directly; bridge only deferred entries. "
                    "Exact body: get_code_snippet(short name or QN). Definitions: exact search_graph; reuse verified_start_lines. "
-                   "Calls: trace requested roots with source; exact search_graph for named secondary hypotheses, not secondary traces. "
+                   "Calls: trace requested roots with source and verify_names for named secondary hypotheses, not secondary traces. "
                    "Batch coverage and missing callsites, not bodies. Never guess paths/QNs; native read/grep only for missing evidence. "
                    "Return requested QNs/kinds/files and cite all requested hops/gaps at site_file:site_line. "
                    "Coverage for edges/absence/completeness/uncertainty, not verified positives. Qualify gaps; follow pages.";

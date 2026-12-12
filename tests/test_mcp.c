@@ -11540,6 +11540,92 @@ TEST(tool_trace_path_reads_only_relevant_unresolved_evidence) {
 
 /* An unresolved edge from/to a frontier node belongs to depth+1, not the
  * requested depth. Test the same-file case as well as both traversal legs. */
+
+TEST(tool_trace_path_named_hypotheses) {
+    char tmp[256];
+    cbm_mcp_server_t *srv = setup_snippet_server(tmp, sizeof(tmp));
+    ASSERT_NOT_NULL(srv);
+    cbm_store_t *st = cbm_mcp_server_store(srv);
+    const char *project = "test-project";
+    char path[512];
+    snprintf(path, sizeof(path), "%s/project/main.go", tmp);
+    FILE *fp = fopen(path, "w");
+    ASSERT_NOT_NULL(fp);
+    fputs("package main\nfunc Root() { Target() }\nfunc Target() {}\n"
+          "func Candidate() { Target() }\nfunc Caller() { Root() }\n", fp);
+    fclose(fp);
+    const char *names[] = {"Root", "Target", "Candidate", "Caller"};
+    const char *qns[] = {"test-project.Root", "test-project.Target", "test-project.Candidate", "test-project.Caller"};
+    int64_t ids[4];
+    for (int i = 0; i < 4; i++) {
+        cbm_node_t node = {.project = project, .label = "Function", .name = names[i],
+            .qualified_name = qns[i], .file_path = "main.go", .start_line = i + 2, .end_line = i + 2};
+        ids[i] = cbm_store_upsert_node(st, &node);
+        ASSERT_GT(ids[i], 0);
+    }
+    cbm_edge_t edge = {.project = project, .source_id = ids[0], .target_id = ids[1], .type = "CALLS",
+        .properties_json = "{\"callee\":\"Target\",\"line\":2}"};
+    ASSERT_GT(cbm_store_insert_edge(st, &edge), 0);
+    edge.source_id = ids[3]; edge.target_id = ids[0];
+    edge.properties_json = "{\"callee\":\"Root\",\"line\":5}";
+    ASSERT_GT(cbm_store_insert_edge(st, &edge), 0);
+    const char *args = "{\"project\":\"test-project\",\"function_name\":\"Root\",\"depth\":1,"
+        "\"direction\":\"both\",\"include_source\":true,\"verify_names\":[\"Target\",\"Candidate\",\"Caller\",\"Missing\"],"
+        "\"verify_terms\":[\"Root(\",\"Target(\"],\"format\":\"json\"}";
+    for (int valid = 1; valid >= 0; valid--) {
+        ASSERT_EQ(record_main_go_hash(st, tmp, valid != 0, true), CBM_STORE_OK);
+        char *response = cbm_mcp_handle_tool(srv, "trace_path", args);
+        char *inner = extract_text_content(response);
+        ASSERT_NOT_NULL(inner);
+        yyjson_doc *doc = yyjson_read(inner, strlen(inner), 0);
+        ASSERT_NOT_NULL(doc);
+        yyjson_val *root = yyjson_doc_get_root(doc);
+        yyjson_val *checks = yyjson_obj_get(root, "named_checks");
+        ASSERT_NOT_NULL(checks);
+        ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(checks, "status")), "complete");
+        yyjson_val *items = yyjson_obj_get(checks, "items");
+        ASSERT_EQ(yyjson_arr_size(items), 4U);
+        yyjson_val *target = yyjson_arr_get(items, 0), *candidate = yyjson_arr_get(items, 1);
+        yyjson_val *caller = yyjson_arr_get(items, 2), *missing = yyjson_arr_get(items, 3);
+        ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(target, "callee")), "recorded");
+        ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(candidate, "callee")), "not_recorded");
+        ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(candidate, "caller")), "not_recorded");
+        ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(caller, "caller")), "recorded");
+        ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(missing, "status")), "not_indexed");
+        ASSERT_TRUE(yyjson_get_bool(yyjson_obj_get(candidate, "source_complete")) == (valid != 0));
+        yyjson_val *matches = yyjson_obj_get(candidate, "matches");
+        if (valid) {
+            ASSERT_EQ(yyjson_arr_size(matches), 1U);
+            ASSERT_EQ(yyjson_get_int(yyjson_obj_get(yyjson_arr_get(matches, 0), "line")), 4);
+            ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(yyjson_arr_get(matches, 0), "source")),
+                "func Candidate() { Target() }");
+            ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(candidate, "verified_start_line")),
+                "func Candidate() { Target() }");
+        } else {
+            ASSERT_NULL(matches);
+            ASSERT_NULL(yyjson_obj_get(candidate, "verified_start_line"));
+        }
+        yyjson_doc_free(doc); free(inner); free(response);
+    }
+    ASSERT_EQ(record_main_go_hash(st, tmp, true, true), CBM_STORE_OK);
+    char *response = cbm_mcp_handle_tool(srv, "trace_path",
+        "{\"project\":\"test-project\",\"function_name\":\"Root\",\"depth\":1,"
+        "\"include_source\":true,\"verify_names\":[\"Candidate\"],\"max_output_tokens\":128}");
+    char *inner = extract_text_content(response);
+    ASSERT_NOT_NULL(strstr(inner, "named_checks_omitted"));
+    free(inner); free(response);
+    response = cbm_mcp_handle_tool(srv, "trace_path",
+        "{\"project\":\"test-project\",\"function_name\":\"Root\",\"depth\":1,"
+        "\"include_source\":true,\"verify_names\":[\"Candidate\"]}");
+    inner = extract_text_content(response);
+    ASSERT_NOT_NULL(strstr(inner, "named_checks:"));
+    ASSERT_NOT_NULL(strstr(inner, "test-project.Candidate"));
+    free(inner); free(response);
+    cbm_mcp_server_free(srv);
+    cleanup_snippet_dir(tmp);
+    PASS();
+}
+
 TEST(tool_trace_path_coverage_stops_at_requested_depth) {
     char tmp[256];
     cbm_mcp_server_t *srv = setup_snippet_server(tmp, sizeof(tmp));
@@ -30505,6 +30591,7 @@ SUITE(mcp) {
     RUN_TEST(tool_trace_path_unresolved_outbound_source);
     RUN_TEST(tool_trace_path_evidence_is_opt_in_and_class_mapped);
     RUN_TEST(tool_trace_path_reads_only_relevant_unresolved_evidence);
+    RUN_TEST(tool_trace_path_named_hypotheses);
     RUN_TEST(tool_trace_path_coverage_stops_at_requested_depth);
     RUN_TEST(tool_trace_path_truncated_evidence_is_conservative);
     RUN_TEST(tool_trace_path_marks_unresolved_call_totals_unknown);

@@ -12755,9 +12755,9 @@ TEST(cli_generated_guidance_states_executable_call_forms) {
         "source_mode=full,max_lines=4",
         "Report requested QNs/kinds/files",
         "No broad search, coverage or trace for verified positive definitions",
-        "round 1, batch trace_path(include_source=true",
-        "exact-name search_graph for named secondary hypotheses (not root)",
-        "Trace alone if no hypotheses",
+        "round 1, trace_path(include_source=true",
+        "verify_names=[secondary names]",
+        "Reuse named_checks",
         "Secondary hypotheses are NOT trace roots",
         "Reuse verified_root_source",
         "get_code_snippet(max_lines=80)",
@@ -12848,7 +12848,7 @@ TEST(cli_codex_skill_migrates_every_released_legacy_payload) {
     cbm_cli_set_client_selection_for_testing("codex");
 
     size_t released_count = cbm_cli_released_skill_content_count();
-    bool migrated_all = released_count == 32U;
+    bool migrated_all = released_count == 33U;
     for (size_t i = 0U; migrated_all && i < released_count; i++) {
         const char *released = cbm_cli_released_skill_content_at(i);
         ASSERT_NOT_NULL(released);
@@ -16956,7 +16956,7 @@ TEST(cli_hook_augment_hermes_dialect_contract) {
     ASSERT_NOT_NULL(strstr(text, "Exact body: get_code_snippet(short name or QN)"));
     ASSERT_NOT_NULL(strstr(text, "Definitions: exact search_graph; reuse verified_start_lines"));
     ASSERT_NOT_NULL(strstr(text, "trace requested roots with source"));
-    ASSERT_NOT_NULL(strstr(text, "exact search_graph for named secondary hypotheses"));
+    ASSERT_NOT_NULL(strstr(text, "verify_names for named secondary hypotheses"));
     ASSERT_NOT_NULL(strstr(text, "not secondary traces"));
     ASSERT_NOT_NULL(strstr(text, "Batch coverage and missing callsites, not bodies"));
     ASSERT_NOT_NULL(strstr(text, "Never guess paths/QNs"));
