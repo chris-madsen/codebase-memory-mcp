@@ -1798,13 +1798,12 @@ static char *ha_lifecycle_json_from_root(cbm_mcp_server_t *srv, yyjson_val *root
     /* Hermes supports native on-demand skills. Keep source-only tasks on
      * the bounded native path; graph tasks can load the full skill if needed. */
     if (dialect == HA_DIALECT_HERMES) {
-        guidance = "Manifests/configs/lists: native first; batch requested fields, paths and revision "
-                   "one read-only terminal call; avoid whole-file reads and repeated listings. "
-                   "For graph work use the codebase-memory skill when needed. Call visible functions directly; bridge only deferred entries. "
-                   "Exact body: get_code_snippet(short name or QN), path_prefix/label; skip graph. Definitions: exact search_graph; reuse verified_start_lines. "
-                   "Trace requested roots with source and verify_names, not secondary traces. "
-                   "Batch coverage and missing callsites, not bodies; exact paths/QNs. "
-                   "Graph coverage: edges/absence/gaps, not verified positives. Cite site_file:site_line; follow pages.";
+        guidance = "Named body: FIRST get_code_snippet(short name or QN,source_mode=full,path_prefix/label if known); resolves/verifies, gives file/lines or ambiguity; no prior search_graph. "
+                   "Manifests/configs/lists: native first; one read-only terminal call projecting needed fields/paths/revision, no full files or repeat listings. "
+                   "Definitions only: exact search_graph; reuse verified_start_lines. "
+                   "Trace roots with source/verify_names, not secondary traces. "
+                   "Batch coverage/missing callsites, not bodies; exact paths/QNs. Coverage: edges/absence/gaps, not positives. Cite site_file:site_line; follow pages. "
+                   "Direct visible tools; bridge deferred. Load CBM skill as needed.";
     }
     if (project && !drop_ancestor) {
         char safe_project[HA_METADATA_CAP];
