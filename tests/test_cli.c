@@ -12741,6 +12741,8 @@ TEST(cli_generated_guidance_states_executable_call_forms) {
     ASSERT_NULL(strstr(skill, "mcp__codebase_memory_mcp__"));
     ASSERT_NULL(strstr(skill, "\"calls\":"));
     const char *required[] = {
+        "Architecture: get_architecture; file structure: get_file_outline; impact: detect_changes",
+        "Cypher types: get_graph_schema. Authorized snapshots: compare_graphs",
         "Call visible functions directly by exact exposed name",
         "bridge only deferred entries",
         "one invocation per bridge call",
@@ -12853,7 +12855,7 @@ TEST(cli_codex_skill_migrates_every_released_legacy_payload) {
     cbm_cli_set_client_selection_for_testing("codex");
 
     size_t released_count = cbm_cli_released_skill_content_count();
-    bool migrated_all = released_count == 36U;
+    bool migrated_all = released_count == 37U;
     for (size_t i = 0U; migrated_all && i < released_count; i++) {
         const char *released = cbm_cli_released_skill_content_at(i);
         ASSERT_NOT_NULL(released);
@@ -16957,8 +16959,8 @@ TEST(cli_hook_augment_hermes_dialect_contract) {
     ASSERT_LT(strlen(text), 850U);
     ASSERT_NOT_NULL(strstr(text, "Named body: get_code_snippet(short name or QN,source_mode=full"));
     ASSERT_NOT_NULL(strstr(text, "no graph lookup or skill load"));
-    ASSERT_NOT_NULL(strstr(text, "Metadata: read_file(reads=[{path,fields}]) if supported"));
-    ASSERT_NOT_NULL(strstr(text, "dependency kinds/exports; native list/revision"));
+    ASSERT_NOT_NULL(strstr(text, "Metadata: read_file(reads=[{path,fields}]) if supported; list/revision"));
+    ASSERT_NOT_NULL(strstr(text, "Structure: get_architecture/get_file_outline; Cypher: query_graph/get_graph_schema; impact: detect_changes"));
     ASSERT_NOT_NULL(strstr(text, "search_graph(project,name_pattern)"));
     ASSERT_NOT_NULL(strstr(text, "trace_path(project,function_name,direction,depth,include_source=true,verify_names)"));
     ASSERT_NOT_NULL(strstr(text, "no secondary traces"));
@@ -16966,7 +16968,7 @@ TEST(cli_hook_augment_hermes_dialect_contract) {
     ASSERT_NOT_NULL(strstr(text, "Cite sites; page"));
     ASSERT_NOT_NULL(strstr(text, "tool_call(calls=[{name:mcp__codebase_memory_mcp__<tool>,arguments:{...}}])"));
     ASSERT_NOT_NULL(strstr(text, "known args skip describe"));
-    ASSERT_NOT_NULL(strstr(text, "Advanced only: skill_view(name=codebase-memory)"));
+    ASSERT_NOT_NULL(strstr(text, "semantic_query; literals: search_code"));
     ASSERT_EQ(yyjson_obj_size(root), 1U);
     ASSERT_NULL(yyjson_obj_get(root, "additionalContext"));
     ASSERT_NULL(yyjson_obj_get(root, "hookSpecificOutput"));
