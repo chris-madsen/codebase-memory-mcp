@@ -11558,6 +11558,7 @@ typedef struct {
     int root_count;
     const cbm_traverse_result_t *outbound;
     const cbm_traverse_result_t *inbound;
+    int depth;
     bool include_tests;
     bool do_outbound;
     bool do_inbound;
@@ -11581,14 +11582,21 @@ static bool trace_coverage_add_node(CBMHashTable *table, const cbm_node_t *node)
     return cbm_ht_has(table, node->qualified_name);
 }
 
+/* Only nodes that can contribute another hop in the requested traversal
+ * belong to its unresolved-edge scope. The frontier is already reachable;
+ * missing edges beyond it cannot change the requested reachable set. */
+static bool trace_coverage_expandable(const cbm_node_hop_t *item, int depth, bool include_tests) {
+    return item->hop < depth && (include_tests || !is_test_file(item->node.file_path));
+}
+
 static bool trace_coverage_add_visited(CBMHashTable *table, const cbm_traverse_result_t *tr,
-                                       bool include_tests) {
+                                       int depth, bool include_tests) {
     if (!table) {
         return true;
     }
     for (int i = 0; i < tr->visited_count; i++) {
         const cbm_node_t *node = &tr->visited[i].node;
-        if ((include_tests || !is_test_file(node->file_path)) &&
+        if (trace_coverage_expandable(&tr->visited[i], depth, include_tests) &&
             !trace_coverage_add_node(table, node)) {
             return false;
         }
@@ -11604,8 +11612,8 @@ static bool trace_coverage_build_sets(trace_coverage_match_t *match,
             return false;
         }
     }
-    return trace_coverage_add_visited(match->callers, scope->outbound, scope->include_tests) &&
-           trace_coverage_add_visited(match->targets, scope->inbound, scope->include_tests);
+    return trace_coverage_add_visited(match->callers, scope->outbound, scope->depth, scope->include_tests) &&
+           trace_coverage_add_visited(match->targets, scope->inbound, scope->depth, scope->include_tests);
 }
 
 static bool trace_coverage_may_target_project(const trace_coverage_match_t *match,
@@ -11785,7 +11793,7 @@ static bool trace_coverage_query_evidence(trace_coverage_match_t *match,
                 trace_coverage_query_file(NULL, (void *)&scope->roots[i], &query);
             for (int i = 0; i < scope->outbound->visited_count; i++) {
                 const cbm_node_t *n = &scope->outbound->visited[i].node;
-                if (scope->include_tests || !is_test_file(n->file_path))
+                if (trace_coverage_expandable(&scope->outbound->visited[i], scope->depth, scope->include_tests))
                     trace_coverage_query_file(NULL, (void *)n, &query);
             }
         } else {
@@ -12273,6 +12281,7 @@ static char *handle_trace_call_path(cbm_mcp_server_t *srv, const char *args) {
                                              .root_count = node_count,
                                              .outbound = &tr_out,
                                              .inbound = &tr_in,
+                                             .depth = depth,
                                              .include_tests = include_tests,
                                              .do_outbound = do_outbound,
                                              .do_inbound = do_inbound};
