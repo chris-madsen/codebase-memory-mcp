@@ -17060,6 +17060,51 @@ TEST(search_code_lines_includes_classified_hits_and_pages) {
 
 /* The tree view must not send a long matching line twice. Preserve the
  * raw row, context boundaries, exact newline bytes and the JSON contract. */
+TEST(search_code_lines_verified_no_match_scope) {
+    char tmp[256];
+    cbm_mcp_server_t *srv = setup_snippet_server(tmp, sizeof(tmp));
+    ASSERT_NOT_NULL(srv);
+    cbm_store_t *st = cbm_mcp_server_store(srv);
+    for (int fresh = 1; fresh >= 0; fresh--) {
+        ASSERT_EQ(record_main_go_hash(st, tmp, fresh != 0, true), CBM_STORE_OK);
+        char *response = cbm_mcp_handle_tool(srv, "search_code",
+            "{\"project\":\"test-project\",\"pattern\":\"DefinitelyAbsentFixtureSymbol\","
+            "\"mode\":\"lines\",\"path_filter\":\"^main[.]go$\",\"format\":\"json\"}");
+        char *inner = extract_text_content(response);
+        ASSERT_NOT_NULL(inner);
+        yyjson_doc *doc = yyjson_read(inner, strlen(inner), 0);
+        ASSERT_NOT_NULL(doc);
+        yyjson_val *root = yyjson_doc_get_root(doc);
+        ASSERT_EQ(yyjson_get_int(yyjson_obj_get(root, "total")), 0);
+        yyjson_val *files = yyjson_obj_get(root, "verified_no_match_files");
+        if (fresh) {
+            ASSERT_EQ(yyjson_arr_size(files), 1U);
+            ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(files, 0)), "main.go");
+            ASSERT_NOT_NULL(yyjson_get_str(yyjson_obj_get(root, "verified_no_match_generation")));
+        } else {
+            ASSERT_NULL(files);
+            ASSERT_NULL(yyjson_obj_get(root, "verified_no_match_generation"));
+        }
+        yyjson_doc_free(doc); free(inner); free(response);
+    }
+    ASSERT_EQ(record_main_go_hash(st, tmp, true, true), CBM_STORE_OK);
+    const char *cases[] = {
+        "{\"project\":\"test-project\",\"pattern\":\"NoSuchSymbol\",\"mode\":\"lines\"}",
+        "{\"project\":\"test-project\",\"pattern\":\"NoSuchSymbol\",\"mode\":\"lines\",\"path_filter\":\"no-such-file\"}",
+        "{\"project\":\"test-project\",\"pattern\":\"HandleRequest\",\"mode\":\"lines\",\"path_filter\":\"^main[.]go$\"}"
+    };
+    for (size_t i = 0; i < sizeof(cases)/sizeof(cases[0]); i++) {
+        char *response = cbm_mcp_handle_tool(srv, "search_code", cases[i]);
+        char *inner = extract_text_content(response);
+        ASSERT_NOT_NULL(inner);
+        ASSERT_NULL(strstr(inner, "verified_no_match_files"));
+        free(inner); free(response);
+    }
+    cbm_mcp_server_free(srv);
+    cleanup_snippet_dir(tmp);
+    PASS();
+}
+
 TEST(search_code_lines_context_reuses_match_losslessly) {
     char tmp[256];
     cbm_mcp_server_t *srv = setup_snippet_server(tmp, sizeof(tmp));
@@ -30465,6 +30510,7 @@ SUITE(mcp) {
     RUN_TEST(search_code_windows_scan_pins_utf8_output);
     RUN_TEST(search_code_invalid_regex_errors_issue283);
     RUN_TEST(search_code_lines_includes_classified_hits_and_pages);
+    RUN_TEST(search_code_lines_verified_no_match_scope);
     RUN_TEST(search_code_lines_context_reuses_match_losslessly);
     RUN_TEST(search_code_literal_pipe_warns_issue282);
     RUN_TEST(search_code_reports_phase_timings_only_in_debug_mode);

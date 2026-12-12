@@ -12737,46 +12737,84 @@ TEST(cli_generated_guidance_states_executable_call_forms) {
     /* The installed skill is repeated in Hermes' ephemeral system prompt.
      * Budget bytes, and keep the native bridge recipe executable without
      * needless describe/search rounds when the model already knows the args. */
-    ASSERT_LT(strlen(skill), 5200U);
+    ASSERT_LT(strlen(skill), 4300U);
     ASSERT_NULL(strstr(skill, "mcp__codebase_memory_mcp__"));
     ASSERT_NULL(strstr(skill, "\"calls\":"));
     const char *required[] = {
-        "visible tool list by their exact exposed name, directly",
-        "only deferred catalog entries need the bridge", "One local invocation per bridge call",
-        "Definitions/kinds/QNs", "search_graph(name_pattern=\"^(A|B)$\")",
-        "stop positive lookup when verified", "Do not trace calls for a definition-only task",
-        "Reuse verified_start_lines", "source_mode=full,max_lines=4",
-        "parallel snippets only for missing/ambiguous declarations", "Skip broad search and coverage for verified positives",
-        "trace_path(include_source=true", "context=0 for broad searches",
-        "round 1, batch trace_path", "one exact-name search_graph for named secondary hypotheses", "A trace-only question needs only trace",
-        "Secondary hypotheses are NOT trace roots", "Round 2: in ONE batch",
-        "remaining specific gaps", "Native read/grep/list only if CBM cannot supply needed evidence",
-        "never substitute the root file", "do not expand beyond requested depth",
-        "relevant code paths/extensions", "not entire functions",
-        "Do not fetch secondary function bodies", "not every unresolved site", "site_file is literal",
-        "Report requested exact QNs, kinds, files", "reuse verified_match_offsets",
-        "context=0 for exact lines, context=4 for neighbors",
-        "Report all recorded edges at requested depth", "cite material unresolved sites at each requested depth",
-        "Check every requested field and hop",
+        "Call visible functions directly by exact exposed name",
+        "bridge only deferred entries",
+        "one invocation per bridge call",
+        "list_projects with root_path containing cwd",
+        "index_status only for freshness/identity uncertainty",
         "Exact body: get_code_snippet(qualified_name=short name or QN,source_mode=full)",
         "pick returned QN if ambiguous; verify file/range, follow pages",
-        "Never re-fetch verified ranges via another tool unless freshness changed",
-        "No search_graph for that root unless ambiguous",
+        "Definitions/kinds/QNs",
+        "search_graph(name_pattern=\"^(A|B)$\")",
+        "Reuse verified_start_lines",
+        "parallel snippets only for missing/ambiguous declarations",
+        "source_mode=full,max_lines=4",
+        "Report requested QNs/kinds/files",
+        "No broad search, coverage or trace for verified positive definitions",
+        "round 1, batch trace_path(include_source=true",
+        "exact-name search_graph for named secondary hypotheses (not root)",
+        "Trace alone if no hypotheses",
+        "Secondary hypotheses are NOT trace roots",
+        "Reuse verified_root_source",
+        "get_code_snippet(max_lines=80)",
+        "no root graph lookup unless ambiguous",
+        "Round 2: batch check_index_coverage and remaining callsite gaps",
         "exact QNs of root and nodes whose next hops are claimed",
-        "Never build QNs from paths", "symbols alone cover definition files only",
-        "diagnostics=summary for broad file checks", "omit symbols for full-file diagnostics",
-        "context=4", "path_filter is repo-relative regex; file_pattern is glob",
-        "content_verified=true", "current generation", "read only missing lines",
-        "max_lines=80", "verified_root_source", "verified_callsites", "source_context_rule",
-        "recorded_rows_complete=true", "unknown totals are not zero",
-        "Clean coverage never proves completeness", "not edge pairs",
-        "do not infer adjacency from hop levels", "one recorded shortest-path edge per row",
-        "Inbound: row CALLS via_qn; outbound: via_qn CALLS row", "site_file:site_line",
-        "site_callee is a source spelling", "unresolved_outbound_callsites are source gaps",
-        "RETURN a.qualified_name, b.qualified_name", "RETURN b.qualified_name, c.qualified_name",
-        "unaliased qualified_name projections", "The prefix alone may identify a different container",
-        "set regex=true for regex", "Zero selected files is not negative evidence",
-        "Answer when evidence suffices", "never claim inherited tools",
+        "Symbols alone cover definition files only",
+        "diagnostics=summary for broad files",
+        "omit symbols for full-file diagnostics",
+        "Never guess paths/QNs",
+        "actual files, not secondary bodies",
+        "search_code(mode=lines,context=0,raw_limit=30)",
+        "context=4 for missing neighbors",
+        "not docs/tests/examples unless requested",
+        "path_filter is repo-relative regex; file_pattern is glob",
+        "set regex=true for regex",
+        "Page via raw_offset",
+        "do not expand beyond requested depth",
+        "Native read/grep/list only when CBM lacks evidence",
+        "Coverage for edges, absence, completeness, uncertainty, not verified positives",
+        "Clean coverage never proves completeness",
+        "Zero selected files is not negative evidence",
+        "verified_no_match_files proves only text-pattern absence",
+        "not semantic absence",
+        "verified_match_offsets",
+        "verified_callsites",
+        "content_verified=true at current generation",
+        "Read only missing lines; reread for changed freshness/conflict",
+        "source_context_rule",
+        "recorded_rows_complete=true",
+        "unknown totals are coverage gaps, not pagination",
+        "no repeated trace",
+        "total_relation, has_more, truncated, next_cursor",
+        "unknown totals are not zero",
+        "Grouped QN = prefix + \".\" + name",
+        "Prefix alone may name another container",
+        "Reachability rows are not edge pairs",
+        "one recorded shortest-path edge per row",
+        "Inbound: row CALLS via_qn; outbound: via_qn CALLS row",
+        "Report all requested recorded hops by parent",
+        "site_file:site_line and caller/callee QNs",
+        "site_file is literal, not root file",
+        "expand QN @N+suffix using section refs",
+        "site_callee is source spelling, not a hop",
+        "unresolved_outbound_callsites are source gaps, not resolved edges",
+        "Cite material gaps at requested depth",
+        "qualify stale/incomplete evidence",
+        "unaliased qualified_name projections",
+        "RETURN a.qualified_name, b.qualified_name",
+        "RETURN b.qualified_name, c.qualified_name",
+        "Relationship filters are degree filters",
+        "BM25 or semantic_query, not both",
+        "CALLS, CALL_REFERENCE, entry points, dynamic dispatch and coverage",
+        "Scout provisional; auditor complete scope",
+        "Check requested fields/hops; answer when evidence suffices",
+        "After compaction/delegation retain project, generation, scope, QNs, paths, coverage, pages and evidence",
+        "never claim inherited tools",
     };
     for (size_t i = 0; i < sizeof(required) / sizeof(required[0]); i++) {
         ASSERT_NOT_NULL(strstr(skill, required[i]));
@@ -12810,7 +12848,7 @@ TEST(cli_codex_skill_migrates_every_released_legacy_payload) {
     cbm_cli_set_client_selection_for_testing("codex");
 
     size_t released_count = cbm_cli_released_skill_content_count();
-    bool migrated_all = released_count == 31U;
+    bool migrated_all = released_count == 32U;
     for (size_t i = 0U; migrated_all && i < released_count; i++) {
         const char *released = cbm_cli_released_skill_content_at(i);
         ASSERT_NOT_NULL(released);
@@ -16911,23 +16949,22 @@ TEST(cli_hook_augment_hermes_dialect_contract) {
     yyjson_val *context = yyjson_obj_get(root, "context");
     ASSERT(context && yyjson_is_str(context));
     const char *text = yyjson_get_str(context);
-    ASSERT_LT(strlen(text), 900U);
+    ASSERT_LT(strlen(text), 850U);
     ASSERT_NOT_NULL(strstr(text, "Use the codebase-memory skill"));
     ASSERT_NOT_NULL(strstr(text, "Call visible functions directly"));
-    ASSERT_NOT_NULL(strstr(text, "only deferred catalog entries need the bridge"));
-    ASSERT_NOT_NULL(strstr(text, "Definitions: batch exact names via search_graph; reuse verified_start_lines"));
-    ASSERT_NOT_NULL(strstr(text, "Batch snippets only for missing/ambiguous declarations"));
-    ASSERT_NOT_NULL(strstr(text, "Return requested QNs/kinds/files"));
-    ASSERT_NOT_NULL(strstr(text, "Cite all requested hops/gaps"));
-    ASSERT_NOT_NULL(strstr(text, "Calls: trace_path(include_source=true)"));
+    ASSERT_NOT_NULL(strstr(text, "bridge only deferred entries"));
+    ASSERT_NOT_NULL(strstr(text, "Exact body: get_code_snippet(short name or QN)"));
+    ASSERT_NOT_NULL(strstr(text, "Definitions: exact search_graph; reuse verified_start_lines"));
+    ASSERT_NOT_NULL(strstr(text, "trace requested roots with source"));
     ASSERT_NOT_NULL(strstr(text, "exact search_graph for named secondary hypotheses"));
-    ASSERT_NOT_NULL(strstr(text, "no secondary traces"));
-    ASSERT_NOT_NULL(strstr(text, "Batch coverage + callsite gaps, not bodies"));
-    ASSERT_NOT_NULL(strstr(text, "Native read/grep only if CBM lacks evidence"));
+    ASSERT_NOT_NULL(strstr(text, "not secondary traces"));
+    ASSERT_NOT_NULL(strstr(text, "Batch coverage and missing callsites, not bodies"));
     ASSERT_NOT_NULL(strstr(text, "Never guess paths/QNs"));
+    ASSERT_NOT_NULL(strstr(text, "native read/grep only for missing evidence"));
+    ASSERT_NOT_NULL(strstr(text, "Return requested QNs/kinds/files"));
+    ASSERT_NOT_NULL(strstr(text, "cite all requested hops/gaps"));
     ASSERT_NOT_NULL(strstr(text, "site_file:site_line"));
-    ASSERT_NOT_NULL(strstr(text, "not proof of completeness"));
-    ASSERT_NOT_NULL(strstr(text, "not verified positives"));
+    ASSERT_NOT_NULL(strstr(text, "Coverage for edges/absence/completeness/uncertainty, not verified positives"));
     ASSERT_NOT_NULL(strstr(text, "Qualify gaps; follow pages"));
     ASSERT_EQ(yyjson_obj_size(root), 1U);
     ASSERT_NULL(yyjson_obj_get(root, "additionalContext"));

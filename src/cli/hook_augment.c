@@ -1799,15 +1799,12 @@ static char *ha_lifecycle_json_from_root(cbm_mcp_server_t *srv, yyjson_val *root
      * project identity and dispatch; retain a short safety fallback even
      * when the skill was not preloaded. Other dialects are unchanged. */
     if (dialect == HA_DIALECT_HERMES) {
-        guidance = "Use the codebase-memory skill. Call visible functions directly; "
-                   "only deferred catalog entries need the bridge. "
-                   "Definitions: batch exact names via search_graph; reuse verified_start_lines. "
-                   "Batch snippets only for missing/ambiguous declarations. Return requested QNs/kinds/files. "
-                   "Calls: trace_path(include_source=true); exact search_graph for named secondary hypotheses; no secondary traces. "
-                   "Batch coverage + callsite gaps, not bodies. "
-                   "Native read/grep only if CBM lacks evidence. "
-                   "Never guess paths/QNs. Coverage: edges/absence/completeness/uncertainty, not verified positives. "
-                   "Cite all requested hops/gaps: site_file:site_line. Coverage not proof of completeness. Qualify gaps; follow pages.";
+        guidance = "Use the codebase-memory skill. Call visible functions directly; bridge only deferred entries. "
+                   "Exact body: get_code_snippet(short name or QN). Definitions: exact search_graph; reuse verified_start_lines. "
+                   "Calls: trace requested roots with source; exact search_graph for named secondary hypotheses, not secondary traces. "
+                   "Batch coverage and missing callsites, not bodies. Never guess paths/QNs; native read/grep only for missing evidence. "
+                   "Return requested QNs/kinds/files and cite all requested hops/gaps at site_file:site_line. "
+                   "Coverage for edges/absence/completeness/uncertainty, not verified positives. Qualify gaps; follow pages.";
     }
     if (project && !drop_ancestor) {
         char safe_project[HA_METADATA_CAP];
