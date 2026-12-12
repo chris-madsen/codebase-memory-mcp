@@ -4781,6 +4781,7 @@ typedef enum {
     SQ_RUN_OK = 0,
     SQ_RUN_TYPE_ERROR,  /* semantic_query is not an array of strings */
     SQ_RUN_STORE_ERROR, /* the vector scan itself failed */
+    SQ_RUN_SCOPE_ERROR, /* invalid semantic scope */
 } sq_run_status_t;
 
 /* Run the semantic_query vector search from raw args. Sets *out_vresults /
@@ -4803,8 +4804,19 @@ static sq_run_status_t run_semantic_query_core(const char *args, cbm_store_t *st
     if (out_present && sq_val && (!yyjson_is_arr(sq_val) || yyjson_arr_size(sq_val) > 0)) {
         *out_present = true;
     }
+    yyjson_val *file_val = args_root ? yyjson_obj_get(args_root, "semantic_file_pattern") : NULL;
+    yyjson_val *label_val = args_root ? yyjson_obj_get(args_root, "semantic_label") : NULL;
+    const char *file_pattern = yyjson_get_str(file_val);
+    const char *label = yyjson_get_str(label_val);
     sq_run_status_t status = SQ_RUN_OK;
-    if (sq_val && !yyjson_is_arr(sq_val)) {
+    /* A malformed filter must never silently widen the semantic scan. */
+    if ((file_val && (!file_pattern || !file_pattern[0] ||
+                      yyjson_get_len(file_val) != strlen(file_pattern))) ||
+        (label_val && (!label || !label[0] || yyjson_get_len(label_val) != strlen(label))) ||
+        ((file_val || label_val) &&
+         (!sq_val || !yyjson_is_arr(sq_val) || yyjson_arr_size(sq_val) == 0))) {
+        status = SQ_RUN_SCOPE_ERROR;
+    } else if (sq_val && !yyjson_is_arr(sq_val)) {
         status = SQ_RUN_TYPE_ERROR;
     } else if (sq_val && yyjson_arr_size(sq_val) > 0) {
         const char *keywords[MAX_KW_SEARCH];
@@ -4814,8 +4826,6 @@ static sq_run_status_t run_semantic_query_core(const char *args, cbm_store_t *st
         } else {
             cbm_vector_result_t *vresults = NULL;
             int vcount = 0;
-            const char *file_pattern = yyjson_get_str(yyjson_obj_get(args_root, "semantic_file_pattern"));
-            const char *label = yyjson_get_str(yyjson_obj_get(args_root, "semantic_label"));
             int rc = cbm_store_vector_search_scoped(store, project, keywords, ki, materialize_limit,
                                                     file_pattern, label, &vresults, &vcount);
             if (rc == CBM_STORE_ERR) {
@@ -4837,6 +4847,8 @@ static bool search_graph_semantic_query_present(const char *args) {
     yyjson_val *root = doc ? yyjson_doc_get_root(doc) : NULL;
     yyjson_val *sq_val = root ? yyjson_obj_get(root, "semantic_query") : NULL;
     bool present = sq_val && (!yyjson_is_arr(sq_val) || yyjson_arr_size(sq_val) > 0);
+    present = present || (root && (yyjson_obj_get(root, "semantic_file_pattern") ||
+                                   yyjson_obj_get(root, "semantic_label")));
     if (doc) {
         yyjson_doc_free(doc);
     }
@@ -5769,6 +5781,11 @@ static char *handle_search_graph(cbm_mcp_server_t *srv, const char *args) {
         free(qn_pattern);
         free(file_pattern);
         free(relationship);
+        if (sq_status == SQ_RUN_SCOPE_ERROR) {
+            return cbm_mcp_text_result(
+                "semantic_file_pattern/semantic_label require a nonempty semantic_query "
+                "and nonempty string filters.", true);
+        }
         if (sq_status == SQ_RUN_STORE_ERROR) {
             return cbm_mcp_text_result(
                 "semantic search failed: the vector index could not be scanned — see the "

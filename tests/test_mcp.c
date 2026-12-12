@@ -1349,7 +1349,7 @@ TEST(mcp_tools_list_latest_metadata) {
     ASSERT_NOT_NULL(strstr(json, "INHERITS"));
     ASSERT_NOT_NULL(strstr(json, "IMPLEMENTS"));
     ASSERT_NULL(strstr(json, "TOTAL degree across ALL edge types"));
-    ASSERT_NOT_NULL(strstr(json, "Keywords; [] ignored; else omit query."));
+    ASSERT_NOT_NULL(strstr(json, "[] ignored; else omit query."));
     free(json);
     PASS();
 }
@@ -5423,7 +5423,7 @@ TEST(tool_search_graph_rejects_bm25_and_semantic_query_together) {
 
     char *tools = cbm_mcp_tools_list();
     ASSERT_NOT_NULL(tools);
-    ASSERT_NOT_NULL(strstr(tools, "Keywords; [] ignored; else omit query."));
+    ASSERT_NOT_NULL(strstr(tools, "[] ignored; else omit query."));
     free(tools);
 
     cbm_mcp_server_free(srv);
@@ -5604,6 +5604,39 @@ TEST(tool_search_graph_semantic_phrase_uses_known_terms) {
     yyjson_doc_free(doc);
     free(inner);
     free(response);
+    cbm_mcp_server_free(srv);
+    PASS();
+}
+
+/* Bad scope values must never degrade to an unscoped query or a BM25 result. */
+TEST(tool_search_graph_rejects_invalid_semantic_scope) {
+    cbm_mcp_server_t *srv = cbm_mcp_server_new(NULL);
+    ASSERT_NOT_NULL(srv);
+    cbm_store_t *store = cbm_mcp_server_store(srv);
+    ASSERT_EQ(cbm_store_upsert_project(store, "scope-validation", "/tmp/scope-validation"),
+              CBM_STORE_OK);
+    cbm_mcp_server_set_project(srv, "scope-validation");
+    const char *cases[] = {
+        "\"semantic_query\":[\"publish\"],\"semantic_file_pattern\":42",
+        "\"semantic_query\":[\"publish\"],\"semantic_file_pattern\":\"\"",
+        "\"semantic_query\":[\"publish\"],\"semantic_file_pattern\":null",
+        "\"semantic_query\":[\"publish\"],\"semantic_file_pattern\":\"src\\u0000other\"",
+        "\"semantic_query\":[\"publish\"],\"semantic_label\":false",
+        "\"semantic_query\":[\"publish\"],\"semantic_label\":\"\"",
+        "\"semantic_query\":[],\"semantic_label\":\"Function\"",
+        "\"semantic_file_pattern\":\"src/*\"",
+        "\"query\":\"publish\",\"semantic_label\":\"Function\"",
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        char args[256];
+        snprintf(args, sizeof(args), "{\"project\":\"scope-validation\",%s}", cases[i]);
+        char *response = cbm_mcp_handle_tool(srv, "search_graph", args);
+        ASSERT_NOT_NULL(response);
+        ASSERT_NOT_NULL(strstr(response, "\"isError\":true"));
+        ASSERT_NOT_NULL(strstr(response, i == 8 ? "mutually exclusive" :
+                                                "nonempty string filters"));
+        free(response);
+    }
     cbm_mcp_server_free(srv);
     PASS();
 }
@@ -30658,6 +30691,7 @@ SUITE(mcp) {
     RUN_TEST(tool_search_graph_rejects_bm25_and_semantic_query_together);
     RUN_TEST(tool_search_graph_semantic_ceiling_never_emits_unusable_continuation);
     RUN_TEST(tool_search_graph_semantic_phrase_uses_known_terms);
+    RUN_TEST(tool_search_graph_rejects_invalid_semantic_scope);
     RUN_TEST(tool_search_graph_semantic_pagination_is_lossless_and_independent);
     RUN_TEST(tool_search_graph_semantic_query_rejects_non_string_elements);
     RUN_TEST(tool_search_graph_semantic_store_error_fails_closed);
