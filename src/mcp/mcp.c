@@ -572,7 +572,7 @@ static const tool_def_t TOOLS[] = {
     {"search_graph",
      "Find symbols via BM25 query, regex name/qn filters, or semantic_query. "
      "Rows keep qn/file/lines and in/out over CALLS/USAGE/CALL_REFERENCE/INHERITS/IMPLEMENTS. "
-     "Anchored name lookup may include verified_start_lines; reuse them. Trace/snippet for missing evidence.",
+     "Anchored names may return verified_start_lines. For a known source body use get_code_snippet directly.",
      "{\"type\":\"object\",\"properties\":{\"project\":{\"type\":\"string\"},"
      "\"query\":{\"type\":\"string\",\"description\":\"BM25 full-text. Without label, Variable, "
      "File, Folder, Project are excluded.\"},"
@@ -661,10 +661,13 @@ static const tool_def_t TOOLS[] = {
      "\"required\":[\"function_name\",\"project\"]}"},
 
     {"get_code_snippet",
-     "Read symbol source or outline; page by line/member. coverage_note marks gaps.",
+     "Read named source directly; no prior search_graph. Scope by path_prefix/label. Page by line/member; coverage_note marks gaps.",
      "{\"type\":\"object\",\"properties\":{\"qualified_name\":{\"type\":\"string\",\"description\":"
-     "\"Exact QN or unique short name; not qn_prefix.\"},\"project\":{"
-     "\"type\":\"string\"},\"include_neighbors\":{"
+     "\"Exact QN or short name; returns candidates if ambiguous.\"},\"project\":{"
+     "\"type\":\"string\"},\"path_prefix\":{\"type\":\"string\",\"description\":"
+     "\"Exact repo-relative directory/file, no glob; filters name candidates.\"},"
+     "\"label\":{\"type\":\"string\",\"description\":\"Exact node label, e.g. Function.\"},"
+     "\"include_neighbors\":{"
      "\"type\":\"boolean\",\"default\":false},"
      "\"source_mode\":{\"type\":\"string\",\"enum\":[\"auto\",\"full\",\"outline\"],"
      "\"default\":\"auto\",\"description\":\"auto outlines large containers unless start_line/max_lines set; "
@@ -16750,6 +16753,39 @@ static char *handle_get_file_outline(cbm_mcp_server_t *srv, const char *args) {
     return result;
 }
 
+typedef struct {
+    const char *path_prefix;
+    size_t path_len;
+    const char *label;
+} snippet_scope_t;
+
+static bool snippet_scope_matches(const cbm_node_t *node, const snippet_scope_t *scope) {
+    if (scope->label && (!node->label || strcmp(scope->label, node->label) != 0))
+        return false;
+    if (!scope->path_prefix)
+        return true;
+    return node->file_path &&
+           strncmp(node->file_path, scope->path_prefix, scope->path_len) == 0 &&
+           (node->file_path[scope->path_len] == '\0' ||
+            node->file_path[scope->path_len] == '/');
+}
+
+/* Retain ownership of every allocation while moving eligible nodes to the front. */
+static int snippet_scope_filter(cbm_node_t *nodes, int count, const snippet_scope_t *scope) {
+    int kept = 0;
+    for (int i = 0; i < count; i++) {
+        if (!snippet_scope_matches(&nodes[i], scope))
+            continue;
+        if (kept != i) {
+            cbm_node_t tmp = nodes[kept];
+            nodes[kept] = nodes[i];
+            nodes[i] = tmp;
+        }
+        kept++;
+    }
+    return kept;
+}
+
 /* Respond from one lookup tier's candidates (always consumed), or NULL when
  * the tier found nothing. One match answers directly; several prefer the real
  * definition (a .c body over a .h declaration, a Function over a Module) so
@@ -16757,28 +16793,31 @@ static char *handle_get_file_outline(cbm_mcp_server_t *srv, const char *args) {
  * trip; only a genuine tie returns suggestions. */
 static char *snippet_from_tier(cbm_mcp_server_t *srv, cbm_node_t *nodes, int count,
                                const char *input, const char *match_method, bool include_neighbors,
-                               const char *args) {
+                               const char *args, const snippet_scope_t *scope) {
+    int allocated = count;
+    count = snippet_scope_filter(nodes, count, scope);
     if (count <= 0) {
-        cbm_store_free_nodes(nodes, count);
+        cbm_store_free_nodes(nodes, allocated);
         return NULL;
     }
     bool ambiguous = false;
     int sel = count == SKIP_ONE ? 0 : pick_resolved_node(nodes, count, &ambiguous);
     if (ambiguous) {
         char *result = snippet_suggestions(input, nodes, count);
-        cbm_store_free_nodes(nodes, count);
+        cbm_store_free_nodes(nodes, allocated);
         return result;
     }
     cbm_node_t node = {0};
     copy_node(&nodes[sel], &node);
-    cbm_store_free_nodes(nodes, count);
+    cbm_store_free_nodes(nodes, allocated);
     char *result =
         build_snippet_response(srv, &node, match_method, include_neighbors, NULL, 0, args);
     free_node_contents(&node);
     return result;
 }
 
-static char *handle_get_code_snippet(cbm_mcp_server_t *srv, const char *args) {
+static char *handle_get_code_snippet_scoped(cbm_mcp_server_t *srv, const char *args,
+                                            const snippet_scope_t *scope) {
     char *qn = cbm_mcp_get_string_arg(args, "qualified_name");
     char *project = get_project_arg(args);
     bool include_neighbors = cbm_mcp_get_bool_arg(args, "include_neighbors");
@@ -16812,7 +16851,9 @@ static char *handle_get_code_snippet(cbm_mcp_server_t *srv, const char *args) {
     cbm_node_t node = {0};
     int rc = cbm_store_find_node_by_qn(store, effective_project, qn, &node);
     if (rc == CBM_STORE_OK) {
-        char *result = build_snippet_response(srv, &node, NULL, include_neighbors, NULL, 0, args);
+        char *result = snippet_scope_matches(&node, scope)
+                           ? build_snippet_response(srv, &node, NULL, include_neighbors, NULL, 0, args)
+                           : cbm_mcp_text_result("exact symbol is outside requested path_prefix/label", true);
         free_node_contents(&node);
         free(qn);
         free(project);
@@ -16825,7 +16866,7 @@ static char *handle_get_code_snippet(cbm_mcp_server_t *srv, const char *args) {
     int tier_count = 0;
     cbm_store_find_nodes_by_qn_base(store, effective_project, qn, false, &tier_nodes, &tier_count);
     char *result =
-        snippet_from_tier(srv, tier_nodes, tier_count, qn, "base", include_neighbors, args);
+        snippet_from_tier(srv, tier_nodes, tier_count, qn, "base", include_neighbors, args, scope);
 
     /* Tier 2: Suffix match — handles partial QNs ("main.HandleRequest")
      * and short names ("ProcessOrder") via LIKE '%.X'. */
@@ -16834,7 +16875,7 @@ static char *handle_get_code_snippet(cbm_mcp_server_t *srv, const char *args) {
         tier_count = 0;
         cbm_store_find_nodes_by_qn_suffix(store, effective_project, qn, &tier_nodes, &tier_count);
         result =
-            snippet_from_tier(srv, tier_nodes, tier_count, qn, "suffix", include_neighbors, args);
+            snippet_from_tier(srv, tier_nodes, tier_count, qn, "suffix", include_neighbors, args, scope);
     }
 
     /* Tier 2b: the partial/short form of Tier 1b ("Session.upload"). */
@@ -16844,7 +16885,7 @@ static char *handle_get_code_snippet(cbm_mcp_server_t *srv, const char *args) {
         cbm_store_find_nodes_by_qn_base(store, effective_project, qn, true, &tier_nodes,
                                         &tier_count);
         result =
-            snippet_from_tier(srv, tier_nodes, tier_count, qn, "suffix", include_neighbors, args);
+            snippet_from_tier(srv, tier_nodes, tier_count, qn, "suffix", include_neighbors, args, scope);
     }
 
     /* Tier 3: the C-macro namespace. A macro's QN is `<module>.<NAME>#macro`
@@ -16860,7 +16901,7 @@ static char *handle_get_code_snippet(cbm_mcp_server_t *srv, const char *args) {
             cbm_store_find_nodes_by_qn_suffix(store, effective_project, macro_qn, &tier_nodes,
                                               &tier_count);
             result = snippet_from_tier(srv, tier_nodes, tier_count, qn, "suffix", include_neighbors,
-                                       args);
+                                       args, scope);
         }
     }
     free(qn);
@@ -16869,11 +16910,44 @@ static char *handle_get_code_snippet(cbm_mcp_server_t *srv, const char *args) {
         return result;
     }
 
+    if (scope->path_prefix || scope->label)
+        return cbm_mcp_text_result("symbol not found in requested path_prefix/label; check scope", true);
+
     /* Nothing found — guide the caller toward search_graph */
     return cbm_mcp_text_result(
         "symbol not found. Use search_graph(name_pattern=\"...\") first to discover "
         "the exact qualified_name, then pass it to get_code_snippet.",
         true);
+}
+
+/* Optional scope is borrowed from the parsed request and cannot be widened. */
+static char *handle_get_code_snippet(cbm_mcp_server_t *srv, const char *args) {
+    yyjson_doc *doc = args ? yyjson_read(args, strlen(args), 0) : NULL;
+    yyjson_val *root = doc ? yyjson_doc_get_root(doc) : NULL;
+    yyjson_val *path = root ? yyjson_obj_get(root, "path_prefix") : NULL;
+    yyjson_val *label = root ? yyjson_obj_get(root, "label") : NULL;
+    snippet_scope_t scope = {0};
+    if (path) {
+        scope.path_prefix = yyjson_get_str(path);
+        if (!scope.path_prefix || !scope.path_prefix[0] || scope.path_prefix[0] == '/' ||
+            yyjson_get_len(path) != strlen(scope.path_prefix)) {
+            yyjson_doc_free(doc);
+            return cbm_mcp_text_result("path_prefix must be a nonempty repo-relative path", true);
+        }
+        scope.path_len = strlen(scope.path_prefix);
+        while (scope.path_len > 0 && scope.path_prefix[scope.path_len - 1] == '/')
+            scope.path_len--;
+    }
+    if (label) {
+        scope.label = yyjson_get_str(label);
+        if (!scope.label || !scope.label[0] || yyjson_get_len(label) != strlen(scope.label)) {
+            yyjson_doc_free(doc);
+            return cbm_mcp_text_result("label must be a nonempty string", true);
+        }
+    }
+    char *result = handle_get_code_snippet_scoped(srv, args, &scope);
+    yyjson_doc_free(doc);
+    return result;
 }
 
 /* ── search_code v2: graph-augmented code search ─────────────── */

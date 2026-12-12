@@ -12747,6 +12747,7 @@ TEST(cli_generated_guidance_states_executable_call_forms) {
         "list_projects with root_path containing cwd",
         "index_status only for freshness/identity uncertainty",
         "Exact body: get_code_snippet(qualified_name=short name or QN,source_mode=full)",
+        "path_prefix/label", "No prior search_graph",
         "pick returned QN if ambiguous; verify file/range, follow pages",
         "Definitions/kinds/QNs",
         "search_graph(name_pattern=\"^(A|B)$\")",
@@ -12848,7 +12849,7 @@ TEST(cli_codex_skill_migrates_every_released_legacy_payload) {
     cbm_cli_set_client_selection_for_testing("codex");
 
     size_t released_count = cbm_cli_released_skill_content_count();
-    bool migrated_all = released_count == 33U;
+    bool migrated_all = released_count == 34U;
     for (size_t i = 0U; migrated_all && i < released_count; i++) {
         const char *released = cbm_cli_released_skill_content_at(i);
         ASSERT_NOT_NULL(released);
@@ -16954,6 +16955,7 @@ TEST(cli_hook_augment_hermes_dialect_contract) {
     ASSERT_NOT_NULL(strstr(text, "Call visible functions directly"));
     ASSERT_NOT_NULL(strstr(text, "bridge only deferred entries"));
     ASSERT_NOT_NULL(strstr(text, "Exact body: get_code_snippet(short name or QN)"));
+    ASSERT_NOT_NULL(strstr(text, "path_prefix/label; skip graph"));
     ASSERT_NOT_NULL(strstr(text, "Definitions: exact search_graph; reuse verified_start_lines"));
     ASSERT_NOT_NULL(strstr(text, "trace requested roots with source"));
     ASSERT_NOT_NULL(strstr(text, "verify_names for named secondary hypotheses"));

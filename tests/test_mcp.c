@@ -24265,6 +24265,79 @@ TEST(snippet_ambiguous_short_name) {
     PASS();
 }
 
+/* Scope narrows name resolution before ranking; never broaden a scoped lookup. */
+TEST(snippet_scoped_short_name) {
+    char tmp[256];
+    cbm_mcp_server_t *srv = setup_snippet_server(tmp, sizeof(tmp));
+    ASSERT_NOT_NULL(srv);
+    cbm_store_t *st = cbm_mcp_server_store(srv);
+    char dir[512], file[512];
+    snprintf(dir, sizeof(dir), "%s/project/server", tmp);
+    ASSERT_EQ(cbm_mkdir(dir), 0);
+    snprintf(file, sizeof(file), "%s/entry.go", dir);
+    FILE *fp = fopen(file, "w");
+    ASSERT_NOT_NULL(fp);
+    fputs("func Scoped() {\n}\n", fp);
+    fclose(fp);
+    cbm_node_t node = {.project = "test-project", .label = "Function", .name = "Scoped",
+                       .qualified_name = "test-project.server.Scoped",
+                       .file_path = "server/entry.go", .start_line = 1, .end_line = 2};
+    ASSERT_GT(cbm_store_upsert_node(st, &node), 0);
+    node.qualified_name = "test-project.client.Scoped";
+    node.file_path = "server-extra/entry.go";
+    ASSERT_GT(cbm_store_upsert_node(st, &node), 0);
+    node.qualified_name = "test-project.server.module.Scoped";
+    node.file_path = "server/entry.go";
+    node.label = "Module";
+    ASSERT_GT(cbm_store_upsert_node(st, &node), 0);
+    char *resp = call_snippet(srv, "{\"qualified_name\":\"Scoped\",\"project\":\"test-project\","
+                                   "\"path_prefix\":\"server/\",\"label\":\"Function\","
+                                   "\"source_mode\":\"full\"}");
+    ASSERT_NOT_NULL(resp);
+    ASSERT_NOT_NULL(strstr(resp, "\"qualified_name\":\"test-project.server.Scoped\""));
+    ASSERT_NOT_NULL(strstr(resp, "func Scoped() {"));
+    ASSERT_NULL(strstr(resp, "server-extra"));
+    free(resp);
+    resp = call_snippet(srv, "{\"qualified_name\":\"Scoped\",\"project\":\"test-project\","
+                             "\"path_prefix\":\"server/entry.go\",\"label\":\"Function\"}");
+    ASSERT_NOT_NULL(resp);
+    ASSERT_NOT_NULL(strstr(resp, "\"qualified_name\":\"test-project.server.Scoped\""));
+    free(resp);
+    const char *bad[] = {
+        "{\"qualified_name\":\"test-project.client.Scoped\",\"project\":\"test-project\","
+        "\"path_prefix\":\"server\"}",
+        "{\"qualified_name\":\"Scoped\",\"project\":\"test-project\",\"path_prefix\":\"absent\"}",
+        "{\"qualified_name\":\"Scoped\",\"project\":\"test-project\",\"path_prefix\":\"server\","
+        "\"label\":\"Method\"}",
+        "{\"qualified_name\":\"Scoped\",\"project\":\"test-project\",\"path_prefix\":true}",
+        "{\"qualified_name\":\"Scoped\",\"project\":\"test-project\",\"path_prefix\":\"\"}",
+        "{\"qualified_name\":\"Scoped\",\"project\":\"test-project\",\"label\":false}"
+    };
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        resp = call_snippet(srv, bad[i]);
+        ASSERT_NOT_NULL(resp);
+        ASSERT_NULL(strstr(resp, "\"source\""));
+        ASSERT_TRUE(strstr(resp, "path_prefix") || strstr(resp, "label"));
+        free(resp);
+    }
+    node.qualified_name = "test-project.server.other.Scoped";
+    node.label = "Function";
+    node.file_path = "server/other.go";
+    ASSERT_GT(cbm_store_upsert_node(st, &node), 0);
+    resp = call_snippet(srv, "{\"qualified_name\":\"Scoped\",\"project\":\"test-project\","
+                             "\"path_prefix\":\"server\",\"label\":\"Function\"}");
+    ASSERT_NOT_NULL(resp);
+    ASSERT_NOT_NULL(strstr(resp, "\"status\":\"ambiguous\""));
+    ASSERT_NOT_NULL(strstr(resp, "test-project.server.other.Scoped"));
+    ASSERT_NULL(strstr(resp, "test-project.client.Scoped"));
+    free(resp);
+    cbm_mcp_server_free(srv);
+    unlink(file);
+    rmdir(dir);
+    cleanup_snippet_dir(tmp);
+    PASS();
+}
+
 /* ── TestSnippet_NotFound ─────────────────────────────────────── */
 
 TEST(snippet_not_found) {
@@ -30783,6 +30856,7 @@ SUITE(mcp) {
     RUN_TEST(snippet_c_macro_namespace_c1);
     RUN_TEST(snippet_name_tier);
     RUN_TEST(snippet_ambiguous_short_name);
+    RUN_TEST(snippet_scoped_short_name);
     RUN_TEST(snippet_not_found);
     RUN_TEST(snippet_fuzzy_suggestions);
     RUN_TEST(snippet_enriched_properties);
