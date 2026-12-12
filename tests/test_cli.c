@@ -12777,8 +12777,8 @@ TEST(cli_generated_guidance_states_executable_call_forms) {
         "set regex=true for regex",
         "Page via raw_offset",
         "do not expand beyond requested depth",
-        "Native read/grep/list only when CBM lacks evidence",
-        "Coverage for edges, absence, completeness, uncertainty, not verified positives",
+        "Manifests/configs/listings: native read/list first; graph only for graph claims",
+        "Coverage for graph edges, absence, completeness, uncertainty, not verified positives",
         "Clean coverage never proves completeness",
         "Zero selected files is not negative evidence",
         "verified_no_match_files proves only text-pattern absence",
@@ -12849,7 +12849,7 @@ TEST(cli_codex_skill_migrates_every_released_legacy_payload) {
     cbm_cli_set_client_selection_for_testing("codex");
 
     size_t released_count = cbm_cli_released_skill_content_count();
-    bool migrated_all = released_count == 34U;
+    bool migrated_all = released_count == 35U;
     for (size_t i = 0U; migrated_all && i < released_count; i++) {
         const char *released = cbm_cli_released_skill_content_at(i);
         ASSERT_NOT_NULL(released);
@@ -16962,11 +16962,11 @@ TEST(cli_hook_augment_hermes_dialect_contract) {
     ASSERT_NOT_NULL(strstr(text, "not secondary traces"));
     ASSERT_NOT_NULL(strstr(text, "Batch coverage and missing callsites, not bodies"));
     ASSERT_NOT_NULL(strstr(text, "Never guess paths/QNs"));
-    ASSERT_NOT_NULL(strstr(text, "native read/grep only for missing evidence"));
+    ASSERT_NOT_NULL(strstr(text, "Manifests/configs/lists: native first"));
     ASSERT_NOT_NULL(strstr(text, "Return requested QNs/kinds/files"));
-    ASSERT_NOT_NULL(strstr(text, "cite all requested hops/gaps"));
+    ASSERT_NOT_NULL(strstr(text, "cite requested hops/gaps"));
     ASSERT_NOT_NULL(strstr(text, "site_file:site_line"));
-    ASSERT_NOT_NULL(strstr(text, "Coverage for edges/absence/completeness/uncertainty, not verified positives"));
+    ASSERT_NOT_NULL(strstr(text, "Graph coverage: edges/absence/gaps; skip source-only/verified positives"));
     ASSERT_NOT_NULL(strstr(text, "Qualify gaps; follow pages"));
     ASSERT_EQ(yyjson_obj_size(root), 1U);
     ASSERT_NULL(yyjson_obj_get(root, "additionalContext"));
