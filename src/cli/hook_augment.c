@@ -1798,12 +1798,12 @@ static char *ha_lifecycle_json_from_root(cbm_mcp_server_t *srv, yyjson_val *root
     /* Hermes supports native on-demand skills. Keep source-only tasks on
      * the bounded native path; graph tasks can load the full skill if needed. */
     if (dialect == HA_DIALECT_HERMES) {
-        guidance = "Named body: FIRST get_code_snippet(short name or QN,source_mode=full,path_prefix/label if known); resolves/verifies, gives file/lines or ambiguity; no prior search_graph. "
-                   "Manifests/configs/lists: native first; one read-only terminal call projecting needed fields/paths/revision, no full files or repeat listings. "
-                   "Definitions only: exact search_graph; reuse verified_start_lines. "
-                   "Trace roots with source/verify_names, not secondary traces. "
-                   "Batch coverage/missing callsites, not bodies; exact paths/QNs. Coverage: edges/absence/gaps, not positives. Cite site_file:site_line; follow pages. "
-                   "Direct visible tools; bridge deferred. Load CBM skill as needed.";
+        guidance = "Named body: get_code_snippet(short name or QN,source_mode=full,path_prefix/label); no graph lookup or skill load. "
+                   "Metadata: native first; batch manifests, dependency kinds, paths/revision; fields not files. "
+                   "Definitions: search_graph(project,name_pattern); reuse verified_start_lines. "
+                   "Trace: trace_path(project,function_name,direction,depth,include_source=true,verify_names); no secondary traces. "
+                   "Coverage: edges/absence/gaps, not positives. Cite sites; page. "
+                   "Visible: direct; deferred: tool_call(calls=[{name:mcp__codebase_memory_mcp__<tool>,arguments:{...}}]); known args skip describe. Advanced only: skill_view(name=codebase-memory).";
     }
     if (project && !drop_ancestor) {
         char safe_project[HA_METADATA_CAP];
