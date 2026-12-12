@@ -12985,9 +12985,9 @@ static int vs_ranked_result_cmp(const void *lhs, const void *rhs) {
     return (a->node_id > b->node_id) - (a->node_id < b->node_id);
 }
 
-int cbm_store_vector_search(cbm_store_t *s, const char *project, const char **keywords,
-                            int keyword_count, int limit, cbm_vector_result_t **out,
-                            int *out_count) {
+int cbm_store_vector_search_scoped(cbm_store_t *s, const char *project, const char **keywords,
+                                   int keyword_count, int limit, const char *file_pattern,
+                                   const char *label, cbm_vector_result_t **out, int *out_count) {
     *out = NULL;
     *out_count = 0;
     if (!s || !project || !keywords || keyword_count <= 0) {
@@ -13015,6 +13015,8 @@ int cbm_store_vector_search(cbm_store_t *s, const char *project, const char **ke
                       " INNER JOIN nodes n ON n.id = v.node_id"
                       " WHERE v.project = ?2"
                       " AND n.label IN (" CBM_SQL_CALLABLE_OR_TYPE_LABELS ")"
+                      " AND (?4 IS NULL OR n.file_path LIKE ?4)"
+                      " AND (?5 IS NULL OR n.label = ?5)"
                       " ORDER BY score DESC, n.id ASC"
                       " LIMIT ?3";
 
@@ -13035,6 +13037,40 @@ int cbm_store_vector_search(cbm_store_t *s, const char *project, const char **ke
     int fetch_limit = requested_limit > INT_MAX / ST_COL_5 ? INT_MAX : requested_limit * ST_COL_5;
     sqlite3_bind_blob(stmt, SKIP_ONE, kw_vecs[0], VS_VEC_DIM, SQLITE_STATIC);
     sqlite3_bind_text(stmt, ST_COL_2, project, SQLITE_AUTO_LEN, SQLITE_STATIC);
+    /* Scope before candidate selection, never filter an already truncated page. */
+    char *like = NULL;
+    if (file_pattern && file_pattern[0]) {
+        like = cbm_glob_to_like(file_pattern);
+        if (!like) {
+            sqlite3_finalize(stmt);
+            return CBM_STORE_ERR;
+        }
+        if (!strpbrk(file_pattern, "*?")) {
+            size_t len = strlen(like);
+            char *contains = malloc(len + 3);
+            if (!contains) {
+                free(like);
+                sqlite3_finalize(stmt);
+                return CBM_STORE_ERR;
+            }
+            snprintf(contains, len + 3, "%%%s%%", like);
+            free(like);
+            like = contains;
+        }
+    }
+    int bind_rc = like ? sqlite3_bind_text(stmt, ST_COL_4, like, SQLITE_AUTO_LEN, BIND_TRANSIENT)
+                       : sqlite3_bind_null(stmt, ST_COL_4);
+    free(like);
+    if (bind_rc == SQLITE_OK) {
+        bind_rc = label && label[0]
+                      ? sqlite3_bind_text(stmt, ST_COL_5, label, SQLITE_AUTO_LEN, BIND_TRANSIENT)
+                      : sqlite3_bind_null(stmt, ST_COL_5);
+    }
+    if (bind_rc != SQLITE_OK) {
+        sqlite3_finalize(stmt);
+        return CBM_STORE_ERR;
+    }
+
 
     cbm_vector_result_t *results = NULL;
     int count = 0;
@@ -13104,6 +13140,13 @@ int cbm_store_vector_search(cbm_store_t *s, const char *project, const char **ke
     *out = results;
     *out_count = count;
     return CBM_STORE_OK;
+}
+
+int cbm_store_vector_search(cbm_store_t *s, const char *project, const char **keywords,
+                            int keyword_count, int limit, cbm_vector_result_t **out,
+                            int *out_count) {
+    return cbm_store_vector_search_scoped(s, project, keywords, keyword_count, limit, NULL, NULL,
+                                          out, out_count);
 }
 
 /* ── Observed runtime calls (ingest_traces) ─────────────────────────

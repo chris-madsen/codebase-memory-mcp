@@ -12737,7 +12737,7 @@ TEST(cli_generated_guidance_states_executable_call_forms) {
     /* The installed skill is repeated in Hermes' ephemeral system prompt.
      * Budget bytes, and keep the native bridge recipe executable without
      * needless describe/search rounds when the model already knows the args. */
-    ASSERT_LT(strlen(skill), 4300U);
+    ASSERT_LT(strlen(skill), 4500U);
     ASSERT_NULL(strstr(skill, "mcp__codebase_memory_mcp__"));
     ASSERT_NULL(strstr(skill, "\"calls\":"));
     const char *required[] = {
@@ -12777,7 +12777,11 @@ TEST(cli_generated_guidance_states_executable_call_forms) {
         "set regex=true for regex",
         "Page via raw_offset",
         "do not expand beyond requested depth",
-        "Manifests/configs/listings: native read/list first; graph only for graph claims",
+        "Metadata (manifests/configs/listings): native read/list first; graph only for graph claims",
+        "Batch bounded native extraction",
+        "semantic_limit=12",
+        "semantic_file_pattern/semantic_label",
+        "top-k is not completeness",
         "Coverage for graph edges, absence, completeness, uncertainty, not verified positives",
         "Clean coverage never proves completeness",
         "Zero selected files is not negative evidence",
@@ -12849,7 +12853,7 @@ TEST(cli_codex_skill_migrates_every_released_legacy_payload) {
     cbm_cli_set_client_selection_for_testing("codex");
 
     size_t released_count = cbm_cli_released_skill_content_count();
-    bool migrated_all = released_count == 35U;
+    bool migrated_all = released_count == 36U;
     for (size_t i = 0U; migrated_all && i < released_count; i++) {
         const char *released = cbm_cli_released_skill_content_at(i);
         ASSERT_NOT_NULL(released);

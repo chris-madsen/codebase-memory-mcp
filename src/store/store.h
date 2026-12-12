@@ -1394,6 +1394,12 @@ int cbm_store_vector_search(cbm_store_t *s, const char *project, const char **ke
                             int keyword_count, int limit, cbm_vector_result_t **out,
                             int *out_count);
 
+/* Like vector_search, with optional file glob/substring and exact label
+ * applied before ranking and paging. The original entry point stays unscoped. */
+int cbm_store_vector_search_scoped(cbm_store_t *s, const char *project, const char **keywords,
+                                   int keyword_count, int limit, const char *file_pattern,
+                                   const char *label, cbm_vector_result_t **out, int *out_count);
+
 /* Free vector search results. */
 void cbm_store_free_vector_results(cbm_vector_result_t *results, int count);
 
