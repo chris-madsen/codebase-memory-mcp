@@ -572,7 +572,7 @@ static const tool_def_t TOOLS[] = {
     {"search_graph",
      "Find symbols via BM25 query, regex name/qn filters, or semantic_query. "
      "Rows keep qn/file/lines and in/out over CALLS/USAGE/CALL_REFERENCE/INHERITS/IMPLEMENTS. "
-     "Anchored names may return verified_start_lines. Batch exact names and small semantic pages; verify relevant candidates with parallel source checks. Top-k is not completeness. For known bodies use get_code_snippet directly.",
+     "For requested source of a named symbol, use get_code_snippet FIRST (short name accepted, verifies identity and returns source/file/range). This search is for discovery, not a prerequisite for source verification. Anchored names may return verified_start_lines. Batch exact names and small semantic pages. Top-k is not completeness.",
      "{\"type\":\"object\",\"properties\":{\"project\":{\"type\":\"string\"},"
      "\"query\":{\"type\":\"string\",\"description\":\"BM25 full-text. Without label, Variable, "
      "File, Folder, Project are excluded.\"},"
@@ -663,7 +663,7 @@ static const tool_def_t TOOLS[] = {
      "\"required\":[\"function_name\",\"project\"]}"},
 
     {"get_code_snippet",
-     "Read named source directly; no prior search_graph. Scope by path_prefix/label. Page by line/member; coverage_note marks gaps.",
+     "FIRST call for requested named source/body: resolves short name, verifies identity, returns source/file/range or ambiguity candidates. No prior search_graph or exact QN needed. Use known path_prefix/label and source_mode=full for full body. Page; coverage_note marks gaps.",
      "{\"type\":\"object\",\"properties\":{\"qualified_name\":{\"type\":\"string\",\"description\":"
      "\"Exact QN or short name; returns candidates if ambiguous.\"},\"project\":{"
      "\"type\":\"string\"},\"path_prefix\":{\"type\":\"string\",\"description\":"
