@@ -1800,7 +1800,7 @@ static char *ha_lifecycle_json_from_root(cbm_mcp_server_t *srv, yyjson_val *root
      * when the skill was not preloaded. Other dialects are unchanged. */
     if (dialect == HA_DIALECT_HERMES) {
         guidance = "Use the codebase-memory skill. Call visible functions directly; bridge only deferred entries. "
-                   "Exact body: get_code_snippet(short name or QN). Definitions: exact search_graph; reuse verified_start_lines. "
+                   "Exact body: get_code_snippet(short name or QN), path_prefix/label; skip graph. Definitions: exact search_graph; reuse verified_start_lines. "
                    "Calls: trace requested roots with source and verify_names for named secondary hypotheses, not secondary traces. "
                    "Batch coverage and missing callsites, not bodies. Never guess paths/QNs; native read/grep only for missing evidence. "
                    "Return requested QNs/kinds/files and cite all requested hops/gaps at site_file:site_line. "
