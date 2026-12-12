@@ -1795,16 +1795,16 @@ static char *ha_lifecycle_json_from_root(cbm_mcp_server_t *srv, yyjson_val *root
         "Never guess paths or construct QNs from paths; inbound row calls via_qn, outbound via_qn calls row. Cite actual edges at each requested depth with site_file:site_line. "
         "Coverage when required (edge claims, complete/negative scope, uncertain evidence): check_index_coverage once; exact QNs in symbols for root and nodes whose next hops are claimed, all evidence paths and relevant scopes. "
         "Omit symbols for full-file diagnostics. Clean is not proof of completeness; verify missed ranges, qualify gaps, follow pages.";
-    /* Hermes loads the stock skill natively. Keep turn context focused on
-     * project identity and dispatch; retain a short safety fallback even
-     * when the skill was not preloaded. Other dialects are unchanged. */
+    /* Hermes supports native on-demand skills. Keep source-only tasks on
+     * the bounded native path; graph tasks can load the full skill if needed. */
     if (dialect == HA_DIALECT_HERMES) {
-        guidance = "Use the codebase-memory skill. Call visible functions directly; bridge only deferred entries. "
+        guidance = "Manifests/configs/lists: native first; batch requested fields, paths and revision "
+                   "one read-only terminal call; avoid whole-file reads and repeated listings. "
+                   "For graph work use the codebase-memory skill when needed. Call visible functions directly; bridge only deferred entries. "
                    "Exact body: get_code_snippet(short name or QN), path_prefix/label; skip graph. Definitions: exact search_graph; reuse verified_start_lines. "
-                   "Calls: trace requested roots with source and verify_names for named secondary hypotheses, not secondary traces. "
-                   "Batch coverage and missing callsites, not bodies. Never guess paths/QNs. Manifests/configs/lists: native first. "
-                   "Return requested QNs/kinds/files; cite requested hops/gaps at site_file:site_line. "
-                   "Graph coverage: edges/absence/gaps; skip source-only/verified positives. Qualify gaps; follow pages.";
+                   "Trace requested roots with source and verify_names, not secondary traces. "
+                   "Batch coverage and missing callsites, not bodies; exact paths/QNs. "
+                   "Graph coverage: edges/absence/gaps, not verified positives. Cite site_file:site_line; follow pages.";
     }
     if (project && !drop_ancestor) {
         char safe_project[HA_METADATA_CAP];
