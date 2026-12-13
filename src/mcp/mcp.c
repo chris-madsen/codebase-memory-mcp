@@ -589,8 +589,8 @@ static const tool_def_t TOOLS[] = {
      "\"include_connected\":{\"type\":\"boolean\"},\"semantic_query\":{"
      "\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"One concept phrase or distinct terms; default 12 ranked hits; [] ignored; "
      "else omit query.\"},"
-     "\"semantic_file_pattern\":{\"type\":\"string\",\"description\":\"Scope ranked hits by path glob/substring; independent of structural filters.\"},"
-     "\"semantic_label\":{\"type\":\"string\",\"description\":\"Exact label for ranked hits.\"},"
+     "\"semantic_file_pattern\":{\"type\":\"string\",\"description\":\"Vector-only path scope; omit for BM25 (use file_pattern).\"},"
+     "\"semantic_label\":{\"type\":\"string\",\"description\":\"Vector-only label; omit for BM25 (use label).\"},"
      "\"semantic_limit\":{\"type\":\"integer\",\"default\":12,\"minimum\":0,"
      "\"maximum\":500},"
      "\"semantic_offset\":{\"type\":\"integer\",\"default\":0,\"minimum\":0,"
@@ -5691,9 +5691,9 @@ static char *handle_search_graph(cbm_mcp_server_t *srv, const char *args) {
         free(project);
         return cbm_mcp_text_result(
             "query and semantic_query are mutually exclusive. For BM25 search, remove the "
-            "semantic_query key (an empty array is also accepted). For vector search, remove the "
-            "query key entirely. To run both modes, send two separate requests; do not retry "
-            "unchanged arguments.",
+            "semantic_query key (or use []), AND semantic_file_pattern and semantic_label. "
+            "Use file_pattern/label for BM25 scope. For vector search, remove the query key entirely. "
+            "To run both modes, send two separate requests; do not retry unchanged arguments.",
             true);
     }
     if (query && query[0]) {
@@ -10360,6 +10360,7 @@ static void trace_named_source(yyjson_mut_doc *doc, yyjson_mut_val *item,
                                const cbm_node_t *node, cbm_sb_t *bytes,
                                const trace_named_terms_t *terms, int *remaining) {
     bool complete = false;
+    bool matched[TRACE_NAMED_TERMS] = {0};
     if (bytes && bytes->buf && !memchr(bytes->buf, '\0', bytes->len) &&
         verified_source_text(bytes->buf) && node->start_line > 0 &&
         node->end_line >= node->start_line && terms->count) {
@@ -10378,8 +10379,12 @@ static void trace_named_source(yyjson_mut_doc *doc, yyjson_mut_val *item,
                 char saved = *stop;
                 *stop = '\0';
                 bool match = false;
-                for (int t = 0; t < terms->count && !match; t++)
-                    match = strstr(pos, terms->text[t]) != NULL;
+                for (int t = 0; t < terms->count; t++) {
+                    if (strstr(pos, terms->text[t])) {
+                        matched[t] = true;
+                        match = true;
+                    }
+                }
                 *stop = saved;
                 if (match) {
                     char text[TRACE_SOURCE_LINE + 1];
@@ -10401,12 +10406,20 @@ static void trace_named_source(yyjson_mut_doc *doc, yyjson_mut_val *item,
         if (line != node->end_line || pos == end) complete = false;
     }
     yyjson_mut_obj_add_bool(doc, item, "source_complete", complete);
+    // Negative literal evidence is valid only for a complete, verified range.
+    // Never infer semantic absence, or emit a negative from a clipped scan.
+    if (complete) {
+        yyjson_mut_val *absent = yyjson_mut_arr(doc);
+        for (int t = 0; t < terms->count; t++)
+            if (!matched[t]) yyjson_mut_arr_add_strcpy(doc, absent, terms->text[t]);
+        yyjson_mut_obj_add_val(doc, item, "literal_absent_terms", absent);
+    }
 }
 
 static yyjson_mut_doc *trace_named_collect(cbm_store_t *store, const char *project,
     const char *args, const char *generation, const trace_edge_context_t *out_ctx,
     const trace_edge_context_t *in_ctx, bool do_outbound, bool do_inbound,
-    bool include_source, bool include_tests, bool pure_calls) {
+    bool include_source, bool include_tests, bool pure_calls, const trace_gaps_t *gaps) {
     yyjson_doc *input = args ? yyjson_read(args, strlen(args), 0) : NULL;
     yyjson_val *params = input ? yyjson_doc_get_root(input) : NULL;
     yyjson_val *names = params ? yyjson_obj_get(params, "verify_names") : NULL;
@@ -10449,9 +10462,27 @@ static yyjson_mut_doc *trace_named_collect(cbm_store_t *store, const char *proje
                 free(alias);
             }
         }
+        // A verified, unresolved callable in a root may also be used by a
+        // named neighbor. Probe its literal invocation spelling in that
+        // neighbor's range, rather than retrieve the whole neighbor body.
+        // This is a text probe, never a new CALLS edge or a resolved target.
+        if (gaps) {
+            for (int g = 0; g < gaps->count; g++) {
+                const trace_gap_row_t *gap = &gaps->rows[g];
+                if (!gap->caller || !gap->source[0] ||
+                    !trace_root_contains(out_ctx, gap->caller->id) ||
+                    strcmp(gap->reason, "local_callable_unresolved") != 0 ||
+                    strlen(gap->leaf) + 1 >= TRACE_NAMED_TERM_BYTES)
+                    continue;
+                char probe[TRACE_NAMED_TERM_BYTES];
+                snprintf(probe, sizeof(probe), "%s(", gap->leaf);
+                if (strstr(gap->source, probe))
+                    (void)trace_named_add_term(&terms, probe);
+            }
+        }
     }
     yyjson_mut_obj_add_str(doc, section, "rule",
-        "Recorded depth-1 CALLS membership, not semantic absence. Source matches are literal within listed symbol ranges; complete means all matching lines returned.");
+        "Recorded depth-1 CALLS membership, not semantic absence. Source matches and literal_absent_terms refer only to verified symbol ranges; complete means all matching lines returned.");
     yyjson_mut_val *term_list = yyjson_mut_arr(doc);
     for (int t = 0; t < terms.count; t++) yyjson_mut_arr_add_strcpy(doc, term_list, terms.text[t]);
     yyjson_mut_obj_add_val(doc, section, "terms", term_list);
@@ -12560,7 +12591,7 @@ static char *handle_trace_call_path(cbm_mcp_server_t *srv, const char *args) {
     const trace_edge_context_t named_in_ctx = {.full = &tr_in, .roots = nodes, .root_count = node_count, .inbound = true};
     yyjson_mut_doc *named_doc = !have_cursor ? trace_named_collect(store, project, args, generation,
         &named_out_ctx, &named_in_ctx, do_outbound, do_inbound, include_source, include_tests,
-        edge_type_count == 1 && trace_includes_calls) : NULL;
+        edge_type_count == 1 && trace_includes_calls, gap_evidence) : NULL;
     char *named_tree = NULL;
     if (named_doc && !trace_legacy_json) {
         char *named_json = yy_doc_to_str(named_doc);
