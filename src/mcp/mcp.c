@@ -589,8 +589,8 @@ static const tool_def_t TOOLS[] = {
      "\"include_connected\":{\"type\":\"boolean\"},\"semantic_query\":{"
      "\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"One concept phrase or distinct terms; default 12 ranked hits; [] ignored; "
      "else omit query.\"},"
-     "\"semantic_file_pattern\":{\"type\":\"string\",\"description\":\"Scope ranked hits by path glob/substring; independent of structural filters.\"},"
-     "\"semantic_label\":{\"type\":\"string\",\"description\":\"Exact label for ranked hits.\"},"
+     "\"semantic_file_pattern\":{\"type\":\"string\",\"description\":\"Vector-only path scope; omit for BM25 (use file_pattern).\"},"
+     "\"semantic_label\":{\"type\":\"string\",\"description\":\"Vector-only label; omit for BM25 (use label).\"},"
      "\"semantic_limit\":{\"type\":\"integer\",\"default\":12,\"minimum\":0,"
      "\"maximum\":500},"
      "\"semantic_offset\":{\"type\":\"integer\",\"default\":0,\"minimum\":0,"
@@ -624,7 +624,7 @@ static const tool_def_t TOOLS[] = {
      "\"required\":[\"query\",\"project\"]}"},
 
     {"trace_path",
-     "Trace calls/data/services from short name/QN; ambiguity returns candidates; verify_names checks hypotheses without extra traversals.",
+     "Trace calls/data/services from short name/QN; verify_names checks hypotheses without extra traversals. include_source returns verified root, callsites and named source checks. Reuse complete evidence; site_callee is spelling, not a separate target.",
      "{\"type\":\"object\",\"properties\":{\"function_name\":{\"type\":\"string\"},\"project\":{"
      "\"type\":\"string\"},\"direction\":{\"type\":\"string\",\"enum\":[\"inbound\",\"outbound\","
      "\"both\"],\"default\":\"both\"},\"depth\":{\"type\":\"integer\",\"default\":3,"
@@ -663,7 +663,7 @@ static const tool_def_t TOOLS[] = {
      "\"required\":[\"function_name\",\"project\"]}"},
 
     {"get_code_snippet",
-     "FIRST call for requested named source/body: resolves short name, verifies identity, returns source/file/range or ambiguity candidates. No prior search_graph or exact QN needed. Use known path_prefix/label and source_mode=full for full body. Page; coverage_note marks gaps.",
+     "For explicitly requested symbol bodies or missing source ranges: resolves short name, verifies identity, returns source/file/range or ambiguity candidates. No prior search_graph needed. Do not fetch bodies already verified by trace_path. Use known path_prefix/label; page.",
      "{\"type\":\"object\",\"properties\":{\"qualified_name\":{\"type\":\"string\",\"description\":"
      "\"Exact QN or short name; returns candidates if ambiguous.\"},\"project\":{"
      "\"type\":\"string\"},\"path_prefix\":{\"type\":\"string\",\"description\":"
@@ -5691,9 +5691,9 @@ static char *handle_search_graph(cbm_mcp_server_t *srv, const char *args) {
         free(project);
         return cbm_mcp_text_result(
             "query and semantic_query are mutually exclusive. For BM25 search, remove the "
-            "semantic_query key (an empty array is also accepted). For vector search, remove the "
-            "query key entirely. To run both modes, send two separate requests; do not retry "
-            "unchanged arguments.",
+            "semantic_query key (or use []), AND semantic_file_pattern and semantic_label. "
+            "Use file_pattern/label for BM25 scope. For vector search, remove the query key entirely. "
+            "To run both modes, send two separate requests; do not retry unchanged arguments.",
             true);
     }
     if (query && query[0]) {
@@ -10360,6 +10360,7 @@ static void trace_named_source(yyjson_mut_doc *doc, yyjson_mut_val *item,
                                const cbm_node_t *node, cbm_sb_t *bytes,
                                const trace_named_terms_t *terms, int *remaining) {
     bool complete = false;
+    bool matched[TRACE_NAMED_TERMS] = {0};
     if (bytes && bytes->buf && !memchr(bytes->buf, '\0', bytes->len) &&
         verified_source_text(bytes->buf) && node->start_line > 0 &&
         node->end_line >= node->start_line && terms->count) {
@@ -10378,8 +10379,12 @@ static void trace_named_source(yyjson_mut_doc *doc, yyjson_mut_val *item,
                 char saved = *stop;
                 *stop = '\0';
                 bool match = false;
-                for (int t = 0; t < terms->count && !match; t++)
-                    match = strstr(pos, terms->text[t]) != NULL;
+                for (int t = 0; t < terms->count; t++) {
+                    if (strstr(pos, terms->text[t])) {
+                        matched[t] = true;
+                        match = true;
+                    }
+                }
                 *stop = saved;
                 if (match) {
                     char text[TRACE_SOURCE_LINE + 1];
@@ -10401,12 +10406,119 @@ static void trace_named_source(yyjson_mut_doc *doc, yyjson_mut_val *item,
         if (line != node->end_line || pos == end) complete = false;
     }
     yyjson_mut_obj_add_bool(doc, item, "source_complete", complete);
+    // Negative literal evidence is valid only for a complete, verified range.
+    // Never infer semantic absence, or emit a negative from a clipped scan.
+    if (complete) {
+        yyjson_mut_val *absent = yyjson_mut_arr(doc);
+        for (int t = 0; t < terms->count; t++)
+            if (!matched[t]) yyjson_mut_arr_add_strcpy(doc, absent, terms->text[t]);
+        yyjson_mut_obj_add_val(doc, item, "literal_absent_terms", absent);
+    }
+}
+
+/* The canonical target comes from a recorded inbound CALLS edge. A named
+ * re-export is supplementary source evidence, not independent proof of a
+ * unique module chain. Bound aliases, candidate rows, verified files and bytes.
+ * Never invent a declaration from a spelling, nor widen the authorized project. */
+static void trace_named_reexports(cbm_store_t *store, const char *project,
+    const char *root_path, const trace_edge_context_t *in_ctx,
+    yyjson_mut_doc *doc, yyjson_mut_val *section) {
+    if (in_ctx->root_count != 1 || !in_ctx->roots[0].name ||
+        !in_ctx->roots[0].qualified_name) return;
+    const cbm_node_t *root = &in_ctx->roots[0];
+    trace_named_terms_t aliases = {0};
+    for (int i = 0; i < in_ctx->full->visited_count; i++) {
+        const cbm_node_hop_t *hop = &in_ctx->full->visited[i];
+        if (hop->hop != 1) continue;
+        const cbm_edge_info_t *edge = trace_predecessor_edge(in_ctx, hop);
+        if (!edge || edge->target_id != root->id || !edge->type ||
+            strcmp(edge->type, "CALLS") != 0) continue;
+        char *alias = trace_edge_site_callee(edge);
+        if (alias && strcmp(alias, root->name) != 0)
+            (void)trace_named_add_term(&aliases, alias);
+        free(alias);
+    }
+    if (!aliases.count) return;
+    yyjson_mut_val *rows = yyjson_mut_arr(doc);
+    yyjson_mut_obj_add_val(doc, section, "recorded_aliases", rows);
+    trace_source_file_t files[TRACE_SOURCE_FILES] = {0};
+    char paths[TRACE_SOURCE_FILES][CBM_SZ_4K];
+    int file_count = 0, emitted = 0;
+    bool partial = false;
+    for (int a = 0; a < aliases.count; a++) {
+        if (a == TRACE_NAMED_NAMES) { partial = true; break; }
+        const char *alias = aliases.text[a];
+        yyjson_mut_val *row = yyjson_mut_obj(doc);
+        yyjson_mut_obj_add_strcpy(doc, row, "site_spelling", alias);
+        yyjson_mut_obj_add_strcpy(doc, row, "recorded_direct_target_qn", root->qualified_name);
+        yyjson_mut_val *candidates = yyjson_mut_arr(doc);
+        yyjson_mut_obj_add_val(doc, row, "named_reexport_candidates", candidates);
+        yyjson_mut_arr_append(rows, row);
+        cbm_edge_t *edges = NULL;
+        int count = 0;
+        if (cbm_store_find_named_reexports(store, project, root->name, alias,
+                                           &edges, &count) != CBM_STORE_OK) {
+            partial = true;
+            continue;
+        }
+        if (count > TRACE_NAMED_ROWS) partial = true;
+        for (int e = 0; e < count && e < TRACE_NAMED_ROWS; e++) {
+            if (emitted == TRACE_NAMED_ROWS) { partial = true; break; }
+            cbm_node_t src = {0};
+            if (cbm_store_find_node_by_id(store, edges[e].source_id, &src) != CBM_STORE_OK) {
+                partial = true;
+                continue;
+            }
+            if (!src.project || strcmp(src.project, project) != 0 || !src.file_path ||
+                strlen(src.file_path) >= CBM_SZ_4K || file_count >= TRACE_SOURCE_FILES) {
+                partial = true;
+                free_node_contents(&src);
+                continue;
+            }
+            const char *path = paths[file_count];
+            strcpy(paths[file_count], src.file_path);
+            cbm_sb_t *bytes = trace_source_capture(store, project, root_path, files,
+                                                   &file_count, path);
+            if (bytes && bytes->buf && !memchr(bytes->buf, '\0', bytes->len) &&
+                verified_source_text(bytes->buf)) {
+                char literal[2 * TRACE_NAMED_TERM_BYTES + 5];
+                int n = snprintf(literal, sizeof(literal), "%s as %s", root->name, alias);
+                if (n > 0 && (size_t)n < sizeof(literal)) {
+                    const char *found = strstr(bytes->buf, literal);
+                    if (found) {
+                        int line = 1;
+                        for (const char *pos = bytes->buf; pos < found; pos++)
+                            if (*pos == '\n') line++;
+                        char source[TRACE_SOURCE_LINE + 1];
+                        if (trace_source_line(bytes, line, source)) {
+                            yyjson_mut_val *candidate = yyjson_mut_obj(doc);
+                            yyjson_mut_obj_add_strcpy(doc, candidate, "file", src.file_path);
+                            yyjson_mut_obj_add_int(doc, candidate, "line", line);
+                            yyjson_mut_obj_add_strcpy(doc, candidate, "verified_source", source);
+                            yyjson_mut_obj_add_strcpy(doc, candidate, "imported", root->name);
+                            yyjson_mut_arr_append(candidates, candidate);
+                            emitted++;
+                        } else partial = true;
+                    } else partial = true;
+                }
+            } else {
+                partial = true;
+            }
+            free_node_contents(&src);
+        }
+        cbm_store_free_edges(edges, count);
+    }
+    for (int f = 0; f < file_count; f++) cbm_sb_free(&files[f].bytes);
+    if (partial) yyjson_mut_obj_add_bool(doc, section, "alias_evidence_partial", true);
+    yyjson_mut_obj_add_str(doc, section, "alias_rule",
+        "recorded_direct_target_qn is the resolved CALLS target, including alias spellings. "
+        "Re-export candidates have verified literal source; they are not additional caller nodes.");
 }
 
 static yyjson_mut_doc *trace_named_collect(cbm_store_t *store, const char *project,
     const char *args, const char *generation, const trace_edge_context_t *out_ctx,
     const trace_edge_context_t *in_ctx, bool do_outbound, bool do_inbound,
-    bool include_source, bool include_tests, bool pure_calls) {
+    bool include_source, bool include_tests, bool pure_calls, const trace_gaps_t *gaps) {
     yyjson_doc *input = args ? yyjson_read(args, strlen(args), 0) : NULL;
     yyjson_val *params = input ? yyjson_doc_get_root(input) : NULL;
     yyjson_val *names = params ? yyjson_obj_get(params, "verify_names") : NULL;
@@ -10449,9 +10561,27 @@ static yyjson_mut_doc *trace_named_collect(cbm_store_t *store, const char *proje
                 free(alias);
             }
         }
+        // A verified, unresolved callable in a root may also be used by a
+        // named neighbor. Probe its literal invocation spelling in that
+        // neighbor's range, rather than retrieve the whole neighbor body.
+        // This is a text probe, never a new CALLS edge or a resolved target.
+        if (gaps) {
+            for (int g = 0; g < gaps->count; g++) {
+                const trace_gap_row_t *gap = &gaps->rows[g];
+                if (!gap->caller || !gap->source[0] ||
+                    !trace_root_contains(out_ctx, gap->caller->id) ||
+                    strcmp(gap->reason, "local_callable_unresolved") != 0 ||
+                    strlen(gap->leaf) + 1 >= TRACE_NAMED_TERM_BYTES)
+                    continue;
+                char probe[TRACE_NAMED_TERM_BYTES];
+                snprintf(probe, sizeof(probe), "%s(", gap->leaf);
+                if (strstr(gap->source, probe))
+                    (void)trace_named_add_term(&terms, probe);
+            }
+        }
     }
     yyjson_mut_obj_add_str(doc, section, "rule",
-        "Recorded depth-1 CALLS membership, not semantic absence. Source matches are literal within listed symbol ranges; complete means all matching lines returned.");
+        "Recorded depth-1 CALLS membership, not semantic absence. Source matches and literal_absent_terms refer only to verified symbol ranges; complete means all matching lines returned.");
     yyjson_mut_val *term_list = yyjson_mut_arr(doc);
     for (int t = 0; t < terms.count; t++) yyjson_mut_arr_add_strcpy(doc, term_list, terms.text[t]);
     yyjson_mut_obj_add_val(doc, section, "terms", term_list);
@@ -10518,12 +10648,17 @@ static yyjson_mut_doc *trace_named_collect(cbm_store_t *store, const char *proje
         if (qn) free_node_contents(&single);
     }
     for (int f = 0; f < file_count; f++) cbm_sb_free(&files[f].bytes);
+    if (can_capture && do_inbound)
+        trace_named_reexports(store, project, proj.root_path, in_ctx, doc, section);
     cbm_project_free_fields(&proj);
     char current[96] = "";
     if (!generation[0] || strcmp(generation, "legacy") == 0 ||
         cbm_store_generation(store, current, sizeof(current)) != CBM_STORE_OK ||
         strcmp(current, generation) != 0) {
         yyjson_mut_obj_remove_key(section, "items");
+        yyjson_mut_obj_remove_key(section, "recorded_aliases");
+        yyjson_mut_obj_remove_key(section, "alias_rule");
+        yyjson_mut_obj_remove_key(section, "alias_evidence_partial");
         yyjson_mut_obj_add_str(doc, section, "status", "generation_unverified");
     } else {
         yyjson_mut_obj_add_str(doc, section, "status", partial ? "partial" : "complete");
@@ -12560,7 +12695,7 @@ static char *handle_trace_call_path(cbm_mcp_server_t *srv, const char *args) {
     const trace_edge_context_t named_in_ctx = {.full = &tr_in, .roots = nodes, .root_count = node_count, .inbound = true};
     yyjson_mut_doc *named_doc = !have_cursor ? trace_named_collect(store, project, args, generation,
         &named_out_ctx, &named_in_ctx, do_outbound, do_inbound, include_source, include_tests,
-        edge_type_count == 1 && trace_includes_calls) : NULL;
+        edge_type_count == 1 && trace_includes_calls, gap_evidence) : NULL;
     char *named_tree = NULL;
     if (named_doc && !trace_legacy_json) {
         char *named_json = yy_doc_to_str(named_doc);
@@ -12671,6 +12806,12 @@ render_trace_output:;
                                 "canonical edge: inbound row -> via_qn; outbound via_qn -> row; "
                                 "site_callee is source spelling (possibly an alias), not a different endpoint; not all paths");
         }
+        if (emit_root_source && sources.root_source[0])
+            cbm_tree_scalar_str(&sb, "verified_root_source", sources.root_source);
+        if (include_source) trace_sources_tree(&sb, &sources, emit_sources);
+        if (gap_evidence) trace_gaps_tree(&sb, gap_evidence, emit_gaps);
+        if (emit_named) cbm_sb_append(&sb, named_tree);
+        else if (named_doc) cbm_tree_scalar_bool(&sb, "named_checks_omitted", true);
         bool flat_trace = render_risk || render_data_flow;
         if (do_outbound) {
             cbm_tree_scalar_int(&sb, "callees_total", out_total);
@@ -12712,12 +12853,7 @@ render_trace_output:;
             if (recorded_rows_complete && (unresolved_out || unresolved_in))
                 cbm_tree_scalar_str(&sb, "coverage_note", "All recorded rows returned; unknown totals are source coverage gaps, not pagination. Verify gaps; repeating this trace cannot resolve them.");
         }
-        if (emit_root_source && sources.root_source[0])
-            cbm_tree_scalar_str(&sb, "verified_root_source", sources.root_source);
-        if (include_source) trace_sources_tree(&sb, &sources, emit_sources);
-        if (gap_evidence) trace_gaps_tree(&sb, gap_evidence, emit_gaps);
-        if (emit_named) cbm_sb_append(&sb, named_tree);
-        else if (named_doc) cbm_tree_scalar_bool(&sb, "named_checks_omitted", true);
+
         if (trace_truncated) {
             cbm_tree_scalar_bool(&sb, "truncated", true);
             cbm_tree_scalar_bool(&sb, "has_more", more_rows);
@@ -16932,7 +17068,7 @@ static char *handle_get_code_snippet_scoped(cbm_mcp_server_t *srv, const char *a
     }
 
     if (scope->path_prefix || scope->label)
-        return cbm_mcp_text_result("symbol not found in requested path_prefix/label; check scope", true);
+        return cbm_mcp_text_result("symbol not found in requested path_prefix/label; changing start_line/max_lines cannot fix this. For a callsite alias use the canonical resolved QN or a literal source search.", true);
 
     /* Nothing found — guide the caller toward search_graph */
     return cbm_mcp_text_result(
