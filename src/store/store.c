@@ -170,6 +170,7 @@ struct cbm_store {
     sqlite3_stmt *stmt_find_edges_by_source_type;
     sqlite3_stmt *stmt_find_edges_by_target_type;
     sqlite3_stmt *stmt_find_edges_by_type;
+    sqlite3_stmt *stmt_find_named_reexports;
     sqlite3_stmt *stmt_count_edges;
     sqlite3_stmt *stmt_count_edges_by_type;
     sqlite3_stmt *stmt_delete_edges_by_project;
@@ -1557,6 +1558,7 @@ void cbm_store_close(cbm_store_t *s) {
     finalize_stmt(&s->stmt_find_edges_by_source_type);
     finalize_stmt(&s->stmt_find_edges_by_target_type);
     finalize_stmt(&s->stmt_find_edges_by_type);
+    finalize_stmt(&s->stmt_find_named_reexports);
     finalize_stmt(&s->stmt_count_edges);
     finalize_stmt(&s->stmt_count_edges_by_type);
     finalize_stmt(&s->stmt_delete_edges_by_project);
@@ -4324,6 +4326,31 @@ int cbm_store_find_edges_by_type(cbm_store_t *s, const char *project, const char
                               "SELECT id, project, source_id, target_id, type, properties "
                               "FROM edges WHERE project = ?1 AND type = ?2;",
                               bind_proj_and_type, &b, out, count);
+}
+
+typedef struct {
+    const char *project;
+    const char *imported;
+    const char *public_name;
+} bind_reexport_t;
+
+static void bind_reexport(sqlite3_stmt *stmt, const void *data) {
+    const bind_reexport_t *b = data;
+    bind_text(stmt, 1, b->project);
+    bind_text(stmt, 2, b->imported);
+    bind_text(stmt, 3, b->public_name);
+}
+
+int cbm_store_find_named_reexports(cbm_store_t *s, const char *project,
+                                   const char *imported, const char *public_name,
+                                   cbm_edge_t **out, int *count) {
+    bind_reexport_t b = {project, imported, public_name};
+    return find_edges_generic(s, &s->stmt_find_named_reexports,
+        "SELECT id, project, source_id, target_id, type, properties FROM edges "
+        "WHERE project=?1 AND type='IMPORTS' AND local_name_gen=?3 "
+        "AND json_extract(properties,'$.reexport')='named' "
+        "AND json_extract(properties,'$.imported')=?2 ORDER BY id LIMIT 9;",
+        bind_reexport, &b, out, count);
 }
 
 int cbm_store_count_edges(cbm_store_t *s, const char *project) {

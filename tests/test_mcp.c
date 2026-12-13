@@ -5402,6 +5402,8 @@ TEST(tool_search_graph_rejects_bm25_and_semantic_query_together) {
     ASSERT_NOT_NULL(strstr(response, "\"isError\":true"));
     ASSERT_NOT_NULL(strstr(response, "query and semantic_query are mutually exclusive"));
     ASSERT_NOT_NULL(strstr(response, "remove the semantic_query key"));
+    ASSERT_NOT_NULL(strstr(response, "AND semantic_file_pattern and semantic_label"));
+    ASSERT_NOT_NULL(strstr(response, "Use file_pattern/label for BM25 scope"));
     ASSERT_NOT_NULL(strstr(response, "remove the query key entirely"));
     ASSERT_NOT_NULL(strstr(response, "do not retry unchanged arguments"));
     ASSERT_NULL(strstr(response, "\"search_mode\":\"bm25\""));
@@ -5420,6 +5422,14 @@ TEST(tool_search_graph_rejects_bm25_and_semantic_query_together) {
         ASSERT_NULL(strstr(response, "\"search_mode\":\"bm25\""));
         free(response);
     }
+
+    response = cbm_mcp_handle_tool(srv, "search_graph",
+        "{\"project\":\"mixed-search-modes\",\"query\":\"mixedneedle\","
+        "\"semantic_query\":[],\"semantic_file_pattern\":\"mixed.c\",\"format\":\"json\"}");
+    ASSERT_NOT_NULL(response);
+    ASSERT_NOT_NULL(strstr(response, "\"isError\":true"));
+    ASSERT_NOT_NULL(strstr(response, "AND semantic_file_pattern and semantic_label"));
+    free(response);
 
     char *tools = cbm_mcp_tools_list();
     ASSERT_NOT_NULL(tools);
@@ -11369,6 +11379,34 @@ TEST(tool_trace_path_unresolved_outbound_source) {
         ASSERT_NULL(strstr(inner, "unrelated"));
         yyjson_doc_free(doc); free(inner); free(response);
     }
+    // Default probes include the verified local callable at the root, not
+    // frontier or unrelated gaps. Stale source cannot add a probe or absence.
+    const char *named_args = "{\"project\":\"test-project\",\"function_name\":\"Caller\","
+        "\"direction\":\"outbound\",\"depth\":2,\"include_source\":true,"
+        "\"verify_names\":[\"Target\"],\"format\":\"json\"}";
+    for (int valid = 1; valid >= 0; valid--) {
+        ASSERT_EQ(record_main_go_hash(st, tmp, valid != 0, true), CBM_STORE_OK);
+        char *response = cbm_mcp_handle_tool(srv, "trace_path", named_args);
+        char *inner = extract_text_content(response);
+        ASSERT_NOT_NULL(inner);
+        yyjson_doc *doc = yyjson_read(inner, strlen(inner), 0);
+        ASSERT_NOT_NULL(doc);
+        yyjson_val *checks = yyjson_obj_get(yyjson_doc_get_root(doc), "named_checks");
+        ASSERT_NOT_NULL(checks);
+        yyjson_val *terms = yyjson_obj_get(checks, "terms");
+        ASSERT_EQ(yyjson_arr_size(terms), valid ? 3U : 2U);
+        if (valid) ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(terms, 2)), "proc(");
+        yyjson_val *item = yyjson_arr_get(yyjson_obj_get(checks, "items"), 0);
+        yyjson_val *absent = yyjson_obj_get(item, "literal_absent_terms");
+        if (valid) {
+            ASSERT_EQ(yyjson_arr_size(absent), 2U);
+            ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(absent, 0)), "Caller");
+            ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(absent, 1)), "proc(");
+        } else {
+            ASSERT_NULL(absent);
+        }
+        yyjson_doc_free(doc); free(inner); free(response);
+    }
     ASSERT_EQ(record_main_go_hash(st, tmp, true, true), CBM_STORE_OK);
     const char *queries[] = {
         "{\"project\":\"test-project\",\"function_name\":\"Caller\",\"direction\":\"outbound\",\"depth\":2,\"include_source\":true}",
@@ -11659,7 +11697,8 @@ TEST(tool_trace_path_named_hypotheses) {
     FILE *fp = fopen(path, "w");
     ASSERT_NOT_NULL(fp);
     fputs("package main\nfunc Root() { Target() }\nfunc Target() {}\n"
-          "func Candidate() { Target() }\nfunc Caller() { Root() }\n", fp);
+          "func Candidate() { Target() }\nfunc Caller() { PublicRoot() }\n"
+          "export { Root as PublicRoot }\n", fp);
     fclose(fp);
     const char *names[] = {"Root", "Target", "Candidate", "Caller"};
     const char *qns[] = {"test-project.Root", "test-project.Target", "test-project.Candidate", "test-project.Caller"};
@@ -11674,8 +11713,17 @@ TEST(tool_trace_path_named_hypotheses) {
         .properties_json = "{\"callee\":\"Target\",\"line\":2}"};
     ASSERT_GT(cbm_store_insert_edge(st, &edge), 0);
     edge.source_id = ids[3]; edge.target_id = ids[0];
-    edge.properties_json = "{\"callee\":\"Root\",\"line\":5}";
+    edge.properties_json = "{\"callee\":\"PublicRoot\",\"line\":5}";
     ASSERT_GT(cbm_store_insert_edge(st, &edge), 0);
+    cbm_node_t exporting = {.project = project, .label = "File", .name = "main.go",
+        .qualified_name = "test-project.main.go.__file__", .file_path = "main.go",
+        .start_line = 1, .end_line = 6};
+    int64_t exporting_id = cbm_store_upsert_node(st, &exporting);
+    ASSERT_GT(exporting_id, 0);
+    cbm_edge_t reexport = {.project = project, .source_id = exporting_id,
+        .target_id = ids[0], .type = "IMPORTS",
+        .properties_json = "{\"local_name\":\"PublicRoot\",\"reexport\":\"named\",\"imported\":\"Root\"}"};
+    ASSERT_GT(cbm_store_insert_edge(st, &reexport), 0);
     const char *args = "{\"project\":\"test-project\",\"function_name\":\"Root\",\"depth\":1,"
         "\"direction\":\"both\",\"include_source\":true,\"verify_names\":[\"Target\",\"Candidate\",\"Caller\",\"Missing\"],"
         "\"verify_terms\":[\"Root(\",\"Target(\"],\"format\":\"json\"}";
@@ -11699,10 +11747,26 @@ TEST(tool_trace_path_named_hypotheses) {
         ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(candidate, "caller")), "not_recorded");
         ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(caller, "caller")), "recorded");
         ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(missing, "status")), "not_indexed");
+        yyjson_val *aliases = yyjson_obj_get(checks, "recorded_aliases");
+        ASSERT_EQ(yyjson_arr_size(aliases), 1U);
+        yyjson_val *alias = yyjson_arr_get(aliases, 0);
+        ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(alias, "site_spelling")), "PublicRoot");
+        ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(alias, "recorded_direct_target_qn")), "test-project.Root");
+        yyjson_val *exports = yyjson_obj_get(alias, "named_reexport_candidates");
+        ASSERT_EQ(yyjson_arr_size(exports), valid ? 1U : 0U);
+        if (valid) {
+            yyjson_val *candidate = yyjson_arr_get(exports, 0);
+            ASSERT_EQ(yyjson_get_int(yyjson_obj_get(candidate, "line")), 6);
+            ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(candidate, "verified_source")),
+                          "export { Root as PublicRoot }");
+        } else ASSERT_TRUE(yyjson_is_true(yyjson_obj_get(checks, "alias_evidence_partial")));
         ASSERT_TRUE(yyjson_get_bool(yyjson_obj_get(candidate, "source_complete")) == (valid != 0));
         yyjson_val *matches = yyjson_obj_get(candidate, "matches");
         if (valid) {
             ASSERT_EQ(yyjson_arr_size(matches), 1U);
+            yyjson_val *absent = yyjson_obj_get(candidate, "literal_absent_terms");
+            ASSERT_EQ(yyjson_arr_size(absent), 1U);
+            ASSERT_STR_EQ(yyjson_get_str(yyjson_arr_get(absent, 0)), "Root(");
             ASSERT_EQ(yyjson_get_int(yyjson_obj_get(yyjson_arr_get(matches, 0), "line")), 4);
             ASSERT_STR_EQ(yyjson_get_str(yyjson_obj_get(yyjson_arr_get(matches, 0), "source")),
                 "func Candidate() { Target() }");
@@ -11711,6 +11775,7 @@ TEST(tool_trace_path_named_hypotheses) {
         } else {
             ASSERT_NULL(matches);
             ASSERT_NULL(yyjson_obj_get(candidate, "verified_start_line"));
+            ASSERT_NULL(yyjson_obj_get(candidate, "literal_absent_terms"));
         }
         yyjson_doc_free(doc); free(inner); free(response);
     }
