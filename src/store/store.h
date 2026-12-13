@@ -749,6 +749,12 @@ int cbm_store_find_edges_by_target_type(cbm_store_t *s, int64_t target_id, const
 int cbm_store_find_edges_by_type(cbm_store_t *s, const char *project, const char *type,
                                  cbm_edge_t **out, int *count);
 
+/* Bounded named IMPORTS re-export candidates; exact project/imported/public
+ * name, deterministic order. Limit 9 provides an eight-row lookahead. */
+int cbm_store_find_named_reexports(cbm_store_t *s, const char *project,
+                                   const char *imported, const char *public_name,
+                                   cbm_edge_t **out, int *count);
+
 /* Count all edges in project. */
 int cbm_store_count_edges(cbm_store_t *s, const char *project);
 
